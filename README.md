@@ -21,3 +21,6 @@ generated path is the migration target.
 
 When the context is GL 3.3+, `DrawColor` automatically uses the generated GLSL
 rect program with UBOs. The rest of the canvas still uses the legacy programs.
+
+On GL 3.3+, the triangle batch also uses the generated `tri.vert/frag` shaders;
+`TestDrawTrianglesUsesGeneratedGLSL` verifies the pixel readback.

@@ -128,3 +128,38 @@ func TestDrawColorUsesGeneratedGLSL(t *testing.T) {
 		t.Fatalf("pixel=%v, generated DrawColor path not used", px)
 	}
 }
+
+func TestDrawTrianglesUsesGeneratedGLSL(t *testing.T) {
+	resetRendererForTest()
+	t.Setenv("MEUI_SKIP_SDF", "1")
+	t.Setenv("MEUI_NO_CLIP", "1")
+	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
+	defer sdl.SetGLContextVersion(2, 1, 0)
+	if sdl.InitWindow(160, 120) == nil {
+		t.Skipf("no GL: %v", sdl.InitWindowError())
+	}
+	defer sdl.Shutdown()
+	if err := InitRenderer(); err != nil {
+		t.Skipf("renderer: %v", err)
+	}
+	SetScreenSize(160, 120)
+	if !generatedTri.ready {
+		t.Skip("generated tri not enabled")
+	}
+	glViewport(0, 0, 160, 120)
+	glClearColor(0, 0, 0, 1)
+	glClear(0x4000)
+	// pos2, bary3, color4 per vertex.
+	verts := []float32{
+		80, 10, 1, 0, 0, 0, 1, 0, 1,
+		10, 110, 0, 1, 0, 0, 1, 0, 1,
+		150, 110, 0, 0, 1, 0, 0, 1, 1,
+	}
+	(&DesktopRenderer{}).DrawTriangles(verts, 0xFFFFFFFF)
+	flushBatches()
+	var px [4]uint8
+	glReadPixels(80, 60, 1, 1, 0x1908, 0x1401, unsafe.Pointer(&px[0]))
+	if px[1] < 150 || px[0] > 80 || px[2] > 120 {
+		t.Fatalf("pixel=%v, generated tri path not used", px)
+	}
+}

@@ -689,6 +689,7 @@ func InitRenderer() error {
 
 	rectRenderer.ready = true
 	initGeneratedRect()
+	initGeneratedTri()
 	defaultRenderer = NewRenderer()
 	runtime.UnlockOSThread()
 	return nil
@@ -1201,7 +1202,13 @@ func flushBatches() {
 			// vertex, so disable it to keep stale scissor rects from
 			// clobbering prims submitted under an earlier clip.
 			glDisable(GL_SCISSOR_TEST)
-			cacheUseProgram(rectRenderer.triProgram)
+			prog := rectRenderer.triProgram
+			useGen := false
+			if generatedTri.ready {
+				prog = generatedTri.program
+				useGen = true
+			}
+			cacheUseProgram(prog)
 
 			stride := int32(52) // 13 floats: pos2 bary3 color4 clipMin2 clipMax2
 			cacheBindVBO(rectRenderer.triVBO)
@@ -1214,7 +1221,11 @@ func flushBatches() {
 			glVertexAttribPointer(uint32(rectRenderer.triClipMinLoc), 2, GL_FLOAT, 0, stride, ptrOffset(36))
 			glVertexAttribPointer(uint32(rectRenderer.triClipMaxLoc), 2, GL_FLOAT, 0, stride, ptrOffset(44))
 
-			glUniform2f(rectRenderer.triScreenSizeLoc, rectRenderer.screenWidth, rectRenderer.screenHeight)
+			if useGen {
+				bindGeneratedTriUniforms()
+			} else {
+				glUniform2f(rectRenderer.triScreenSizeLoc, rectRenderer.screenWidth, rectRenderer.screenHeight)
+			}
 
 			// MEUI_PRIM_DEBUG: dump first primitive (pos + clip).
 			if os.Getenv("MEUI_PRIM_DEBUG") == "1" && len(triBatch.verts) >= 13 {
