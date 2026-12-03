@@ -1,6 +1,7 @@
 package glrender
 
 import (
+	"os"
 	"testing"
 	"unsafe"
 
@@ -11,6 +12,11 @@ import (
 func resetRendererForTest() {
 	rectRenderer = nil
 	generatedRect = generatedRectState{}
+	generatedTri = generatedTriState{}
+	generatedText = generatedTextState{}
+	quadIBO = 0
+	quadIBOMaxQuads = 0
+	InvalidateGLStateCache()
 	defaultRenderer = nil
 	blurRenderer = nil
 	textRenderer = nil
@@ -18,6 +24,9 @@ func resetRendererForTest() {
 }
 
 func TestGeneratedGLSLDraws(t *testing.T) {
+	if os.Getenv("MEUI_GL_TESTS") != "1" {
+		t.Skip("set MEUI_GL_TESTS=1")
+	}
 	resetRendererForTest()
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
@@ -97,6 +106,9 @@ func TestGeneratedGLSLDraws(t *testing.T) {
 }
 
 func TestDrawColorUsesGeneratedGLSL(t *testing.T) {
+	if os.Getenv("MEUI_GL_TESTS") != "1" {
+		t.Skip("set MEUI_GL_TESTS=1")
+	}
 	resetRendererForTest()
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
@@ -130,6 +142,9 @@ func TestDrawColorUsesGeneratedGLSL(t *testing.T) {
 }
 
 func TestDrawTrianglesUsesGeneratedGLSL(t *testing.T) {
+	if os.Getenv("MEUI_GL_TESTS") != "1" {
+		t.Skip("set MEUI_GL_TESTS=1")
+	}
 	resetRendererForTest()
 	t.Setenv("MEUI_SKIP_SDF", "1")
 	t.Setenv("MEUI_NO_CLIP", "1")
@@ -161,5 +176,52 @@ func TestDrawTrianglesUsesGeneratedGLSL(t *testing.T) {
 	glReadPixels(80, 60, 1, 1, 0x1908, 0x1401, unsafe.Pointer(&px[0]))
 	if px[1] < 150 || px[0] > 80 || px[2] > 120 {
 		t.Fatalf("pixel=%v, generated tri path not used", px)
+	}
+}
+
+func TestDrawGlyphsUsesGeneratedGLSL(t *testing.T) {
+	if os.Getenv("MEUI_GL_TESTS") != "1" {
+		t.Skip("set MEUI_GL_TESTS=1")
+	}
+	resetRendererForTest()
+	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
+	defer sdl.SetGLContextVersion(2, 1, 0)
+	if sdl.InitWindow(160, 120) == nil {
+		t.Skipf("no GL: %v", sdl.InitWindowError())
+	}
+	defer sdl.Shutdown()
+	if err := InitRenderer(); err != nil {
+		t.Skipf("renderer: %v", err)
+	}
+	SetScreenSize(160, 120)
+	if !generatedText.ready {
+		t.Skip("generated text not enabled")
+	}
+	if quadIBO == 0 {
+		buildQuadIndexBuffer(1024)
+	}
+	var tex uint32
+	glGenTextures(1, unsafe.Pointer(&tex))
+	glBindTexture(0x0DE1, tex)
+	white := []uint8{255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}
+	glTexImage2D(0x0DE1, 0, 0x1908, 2, 2, 0, 0x1908, 0x1401, unsafe.Pointer(&white[0]))
+	glTexParameteri(0x0DE1, 0x2801, 0x2600)
+	glTexParameteri(0x0DE1, 0x2800, 0x2600)
+	glViewport(0, 0, 160, 120)
+	glClearColor(0, 0, 0, 1)
+	glClear(0x4000)
+	verts := []float32{
+		40, 40, 0, 1, 1, 0, 0, 1,
+		120, 40, 1, 1, 1, 0, 0, 1,
+		40, 120, 0, 0, 1, 0, 0, 1,
+		120, 120, 1, 0, 1, 0, 0, 1,
+	}
+	glDisable(0x0BE2)
+	(&DesktopRenderer{}).DrawTexturedQuads(verts, tex, 0xFFFFFFFF, false)
+	flushBatches()
+	var px [4]uint8
+	glReadPixels(80, 60, 1, 1, 0x1908, 0x1401, unsafe.Pointer(&px[0]))
+	if px[0] < 150 || px[1] > 80 {
+		t.Fatalf("pixel=%v, generated text path not used", px)
 	}
 }

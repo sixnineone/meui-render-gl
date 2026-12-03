@@ -24,3 +24,7 @@ rect program with UBOs. The rest of the canvas still uses the legacy programs.
 
 On GL 3.3+, the triangle batch also uses the generated `tri.vert/frag` shaders;
 `TestDrawTrianglesUsesGeneratedGLSL` verifies the pixel readback.
+
+On GL 3.3+, glyph batches use the generated `text.vert/frag` program; image
+quads stay in the SDF stream. Opt-in GL integration tests run with
+`MEUI_GL_TESTS=1 go test ./...`.

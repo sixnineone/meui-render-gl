@@ -690,6 +690,7 @@ func InitRenderer() error {
 	rectRenderer.ready = true
 	initGeneratedRect()
 	initGeneratedTri()
+	initGeneratedText()
 	defaultRenderer = NewRenderer()
 	runtime.UnlockOSThread()
 	return nil
@@ -1256,7 +1257,12 @@ func flushBatches() {
 		}
 		runtime.LockOSThread()
 		glDisable(GL_SCISSOR_TEST) // clip is per-vertex
-		cacheUseProgram(textRenderer.program)
+		useGenText := generatedText.ready && !textBatch.isImage
+		if useGenText {
+			cacheUseProgram(generatedText.program)
+		} else {
+			cacheUseProgram(textRenderer.program)
+		}
 		glBindTexture(GL_TEXTURE_2D, textBatch.texID)
 		// Text and image textures are PREMULTIPLIED (see text_fs.glsl):
 		// composite with (ONE, ONE_MINUS_SRC_ALPHA). With straight-alpha
@@ -1265,7 +1271,11 @@ func flushBatches() {
 		// LCD subpixel text is premultiplied PER CHANNEL, so the color
 		// factor must be ONE_MINUS_SRC_COLOR; the separate alpha spec
 		// keeps the framebuffer's opacity compositing sane.
-		glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+		if glBlendFuncSeparate != nil {
+			glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+		} else if glBlendFunc != nil {
+			glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+		}
 
 		cacheBindVBO(textRenderer.vbo)
 		uploadBatchData(textRenderer.vbo, &textBatch.vboCap, textBatch.verts)
@@ -1290,20 +1300,24 @@ func flushBatches() {
 		glVertexAttribPointer(uint32(textRenderer.clipMinLoc), 2, GL_FLOAT, 0, stride, ptrOffset(32))
 		glVertexAttribPointer(uint32(textRenderer.clipMaxLoc), 2, GL_FLOAT, 0, stride, ptrOffset(40))
 
-		glUniform2f(textRenderer.screenSizeLoc, rectRenderer.screenWidth, rectRenderer.screenHeight)
-		if textRenderer.clipEnLoc >= 0 {
-			glUniform1f(textRenderer.clipEnLoc, clipEnabledUniform())
+		if useGenText {
+			bindGeneratedTextUniforms()
+		} else {
+			glUniform2f(textRenderer.screenSizeLoc, rectRenderer.screenWidth, rectRenderer.screenHeight)
+			if textRenderer.clipEnLoc >= 0 {
+				glUniform1f(textRenderer.clipEnLoc, clipEnabledUniform())
+			}
+			if os.Getenv("MEUI_PRIM_DEBUG") == "1" {
+				pre := glGetError()
+				fmt.Printf("[prim] text tex=%d preErr=%x\n", textBatch.texID, pre)
+			}
+			glUniform1i(textRenderer.textureLoc, 0)
+			isImage := 0
+			if textBatch.isImage {
+				isImage = 1
+			}
+			glUniform1i(textRenderer.isImageLoc, int32(isImage))
 		}
-		if os.Getenv("MEUI_PRIM_DEBUG") == "1" {
-			pre := glGetError()
-			fmt.Printf("[prim] text tex=%d preErr=%x\n", textBatch.texID, pre)
-		}
-		glUniform1i(textRenderer.textureLoc, 0)
-		isImage := 0
-		if textBatch.isImage {
-			isImage = 1
-		}
-		glUniform1i(textRenderer.isImageLoc, int32(isImage))
 
 		cacheBindElemIBO(quadIBO)
 		if os.Getenv("MEUI_FLUSH_DEBUG") != "" {
