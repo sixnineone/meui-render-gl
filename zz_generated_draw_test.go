@@ -14,6 +14,7 @@ func resetRendererForTest() {
 	generatedRect = generatedRectState{}
 	generatedTri = generatedTriState{}
 	generatedText = generatedTextState{}
+	generatedSDF = generatedSDFState{}
 	quadIBO = 0
 	quadIBOMaxQuads = 0
 	InvalidateGLStateCache()
@@ -223,5 +224,78 @@ func TestDrawGlyphsUsesGeneratedGLSL(t *testing.T) {
 	glReadPixels(80, 60, 1, 1, 0x1908, 0x1401, unsafe.Pointer(&px[0]))
 	if px[0] < 150 || px[1] > 80 {
 		t.Fatalf("pixel=%v, generated text path not used", px)
+	}
+}
+
+func TestSDFUsesGeneratedGLSL(t *testing.T) {
+	if os.Getenv("MEUI_GL_TESTS") != "1" {
+		t.Skip("set MEUI_GL_TESTS=1")
+	}
+	resetRendererForTest()
+	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
+	defer sdl.SetGLContextVersion(2, 1, 0)
+	if sdl.InitWindow(160, 120) == nil {
+		t.Skipf("no GL: %v", sdl.InitWindowError())
+	}
+	defer sdl.Shutdown()
+	if err := InitRenderer(); err != nil {
+		t.Skipf("renderer: %v", err)
+	}
+	SetScreenSize(160, 120)
+	if !generatedSDF.ready {
+		t.Skip("generated sdf not enabled")
+	}
+	glViewport(0, 0, 160, 120)
+	glClearColor(0, 0, 0, 1)
+	glClear(0x4000)
+	SDFBatchRect(40, 30, 80, 60, 12, 0xFFFF0000, 0, 0, 0)
+	flushSDFBatch()
+	var px [4]uint8
+	glReadPixels(80, 60, 1, 1, 0x1908, 0x1401, unsafe.Pointer(&px[0]))
+	if px[0] < 150 || px[1] > 80 {
+		t.Fatalf("pixel=%v, generated sdf path not used", px)
+	}
+}
+
+func TestSDFImageUsesGeneratedGLSL(t *testing.T) {
+	if os.Getenv("MEUI_GL_TESTS") != "1" {
+		t.Skip("set MEUI_GL_TESTS=1")
+	}
+	resetRendererForTest()
+	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
+	defer sdl.SetGLContextVersion(2, 1, 0)
+	if sdl.InitWindow(160, 120) == nil {
+		t.Skipf("no GL: %v", sdl.InitWindowError())
+	}
+	defer sdl.Shutdown()
+	if err := InitRenderer(); err != nil {
+		t.Skipf("renderer: %v", err)
+	}
+	SetScreenSize(160, 120)
+	if !generatedSDF.ready {
+		t.Skip("generated sdf not enabled")
+	}
+	var tex uint32
+	glGenTextures(1, unsafe.Pointer(&tex))
+	glBindTexture(0x0DE1, tex)
+	white := []uint8{255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255}
+	glTexImage2D(0x0DE1, 0, 0x1908, 2, 2, 0, 0x1908, 0x1401, unsafe.Pointer(&white[0]))
+	glTexParameteri(0x0DE1, 0x2801, 0x2600)
+	glTexParameteri(0x0DE1, 0x2800, 0x2600)
+	glViewport(0, 0, 160, 120)
+	glClearColor(0, 0, 0, 1)
+	glClear(0x4000)
+	verts := []float32{
+		40, 40, 0, 1, 1, 0, 0, 1,
+		120, 40, 1, 1, 1, 0, 0, 1,
+		40, 120, 0, 0, 1, 0, 0, 1,
+		120, 120, 1, 0, 1, 0, 0, 1,
+	}
+	SDFBatchTexturedQuads(verts, tex, true)
+	flushSDFBatch()
+	var px [4]uint8
+	glReadPixels(80, 60, 1, 1, 0x1908, 0x1401, unsafe.Pointer(&px[0]))
+	if px[0] < 150 || px[1] > 80 {
+		t.Fatalf("pixel=%v, generated sdf image path not used", px)
 	}
 }

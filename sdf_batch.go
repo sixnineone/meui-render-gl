@@ -364,7 +364,12 @@ func flushSDFBatch() {
 	// The gradient LUT atlas must be resident before any unit pointing at it is
 	// sampled. Uploading here keeps all GL work at flush time.
 	uploadGradientAtlasPixels()
-	cacheUseProgram(sdfBatch.program)
+	useGenSDF := generatedSDF.ready
+	if useGenSDF {
+		cacheUseProgram(generatedSDF.program)
+	} else {
+		cacheUseProgram(sdfBatch.program)
+	}
 	stride := int32(128) // 32 floats: pos2 local2 half2 radius1 style1 strokeW1 color4 clipMin2 clipMax2 uv2 mode1 texUnit1 aa1 clipRange2 gradA4 gradB4
 	cacheBindVBO(sdfBatch.vbo)
 	uploadBatchData(sdfBatch.vbo, &sdfBatch.vboCap, sdfBatch.verts)
@@ -387,44 +392,25 @@ func flushSDFBatch() {
 	glVertexAttribPointer(uint32(sdfBatch.gradALoc), 4, GL_FLOAT, 0, stride, ptrOffset(96))
 	glVertexAttribPointer(uint32(sdfBatch.gradBLoc), 4, GL_FLOAT, 0, stride, ptrOffset(112))
 
-	glUniform2f(sdfBatch.screenSizeLoc, rectRenderer.screenWidth, rectRenderer.screenHeight)
-	// Per-vertex clip is gated on uClipEnabled: without this the unified
-	// batch ignored every canvas clip (ScrollPane viewports, TextArea
-	// scroll areas and list rows leaked past their bounds).
-	if sdfBatch.clipEnLoc >= 0 {
-		// MEUI_NO_CLIP_SDF=1: disable the fragment clip for THIS pipeline only.
-		// MEUI_NO_CLIP also stops the shape and text pipelines clipping, so it
-		// cannot say which of the three rejects a fragment; this can.
-		if os.Getenv("MEUI_NO_CLIP_SDF") != "" {
-			glUniform1f(sdfBatch.clipEnLoc, 0)
-		} else if os.Getenv("MEUI_CLIP_DEBUG") != "" {
-			// 2.0: the shader paints the clip values it holds instead of discarding.
-			glUniform1f(sdfBatch.clipEnLoc, 2)
-		} else if os.Getenv("MEUI_FRAGCOORD_DEBUG") != "" {
-			// 3.0: the shader paints gl_FragCoord for every fragment.
-			glUniform1f(sdfBatch.clipEnLoc, 3)
-		} else if os.Getenv("MEUI_CLIP_VERDICT") != "" {
-			// 4.0: the shader paints the clip test's verdict (red = reject).
-			glUniform1f(sdfBatch.clipEnLoc, 4)
-		} else {
+	if useGenSDF {
+		bindGeneratedSDFUniforms(0)
+	} else {
+		glUniform2f(sdfBatch.screenSizeLoc, rectRenderer.screenWidth, rectRenderer.screenHeight)
+		if sdfBatch.clipEnLoc >= 0 {
 			glUniform1f(sdfBatch.clipEnLoc, clipEnabledUniform())
 		}
-	}
-	// Upload this batch's plane table. Unused slots are never read (the shader
-	// stops at the per-vertex count), but zero them so a stale array from a
-	// previous batch cannot leak into a slot a count reaches by accident.
-	for i := 0; i < sdfMaxClipPlanes; i++ {
-		if sdfBatch.clipPlaneLocs[i] < 0 {
-			continue
+		for i := 0; i < sdfMaxClipPlanes; i++ {
+			if sdfBatch.clipPlaneLocs[i] < 0 {
+				continue
+			}
+			var nx, ny, d float32
+			if i*3+2 < len(sdfBatch.clipPlanes) {
+				nx, ny, d = sdfBatch.clipPlanes[i*3], sdfBatch.clipPlanes[i*3+1], sdfBatch.clipPlanes[i*3+2]
+			} else {
+				d = 1
+			}
+			glUniform3f(sdfBatch.clipPlaneLocs[i], nx, ny, d)
 		}
-		var nx, ny, d float32
-		if i*3+2 < len(sdfBatch.clipPlanes) {
-			nx, ny, d = sdfBatch.clipPlanes[i*3], sdfBatch.clipPlanes[i*3+1], sdfBatch.clipPlanes[i*3+2]
-		} else {
-			// A no-op plane: 0*x + 0*y + 1 >= 0 keeps everything.
-			d = 1
-		}
-		glUniform3f(sdfBatch.clipPlaneLocs[i], nx, ny, d)
 	}
 
 	// Bind this batch's distinct textures to their assigned units.

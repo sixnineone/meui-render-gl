@@ -691,6 +691,7 @@ func InitRenderer() error {
 	initGeneratedRect()
 	initGeneratedTri()
 	initGeneratedText()
+	initGeneratedSDF()
 	defaultRenderer = NewRenderer()
 	runtime.UnlockOSThread()
 	return nil

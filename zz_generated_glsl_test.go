@@ -26,6 +26,7 @@ func TestGeneratedGLSLCompiles(t *testing.T) {
 		{"rect.vert.glsl", "rect.frag.glsl"},
 		{"tri.vert.glsl", "tri.frag.glsl"},
 		{"sdf.vert.glsl", "sdf_simple.frag.glsl"},
+		{"sdf.vert.glsl", "sdf8.frag.glsl"},
 		{"text.vert.glsl", "text.frag.glsl"},
 	} {
 		p, err := glrender.CompileGeneratedGLSL(pair[0], pair[1])

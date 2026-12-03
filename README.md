@@ -28,3 +28,7 @@ On GL 3.3+, the triangle batch also uses the generated `tri.vert/frag` shaders;
 On GL 3.3+, glyph batches use the generated `text.vert/frag` program; image
 quads stay in the SDF stream. Opt-in GL integration tests run with
 `MEUI_GL_TESTS=1 go test ./...`.
+
+On GL 3.3+, the SDF/image stream uses the generated `sdf8` fragment variant that
+keeps the eight 2D atlas samplers. All major production batches now have
+generated shader paths.
