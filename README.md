@@ -8,3 +8,13 @@ the public adapter remains `meui-gl`.
 
 `mobilegles` v0.2.1 remains published as the compatibility module for older
 imports; new code should use this module.
+
+## Generated GLSL
+
+`shaders_generated/` embeds the GLSL 330 artifacts from `meui-shaders`.
+`CompileGeneratedGLSL` compiles and links them, and the test suite draws a
+generated rect program with UBOs and verifies the pixel under a GL 3.3
+compatibility context.
+
+The production renderer still uses the legacy GLSL 120/ES 100 programs; the
+generated path is the migration target.

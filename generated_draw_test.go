@@ -1,0 +1,87 @@
+package glrender
+
+import (
+	"testing"
+	"unsafe"
+
+	"github.com/ebitengine/purego"
+	sdl "github.com/sixnineone/meui-sdl"
+)
+
+func TestGeneratedGLSLDraws(t *testing.T) {
+	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
+	defer sdl.SetGLContextVersion(2, 1, 0)
+	if sdl.InitWindow(160, 120) == nil {
+		t.Skipf("no GL: %v", sdl.InitWindowError())
+	}
+	defer sdl.Shutdown()
+	if err := InitRenderer(); err != nil {
+		t.Skipf("renderer: %v", err)
+	}
+	SetScreenSize(160, 120)
+
+	prog, err := CompileGeneratedGLSL("rect.vert.glsl", "rect.frag.glsl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer glDeleteProgram(prog)
+
+	var getBlock func(uint32, uintptr) uint32
+	var blockBinding func(uint32, uint32, uint32)
+	var bindRange func(uint32, uint32, uint32, int, int)
+	for name, fn := range map[string]any{
+		"glGetUniformBlockIndex": &getBlock,
+		"glUniformBlockBinding":  &blockBinding,
+		"glBindBufferRange":      &bindRange,
+	} {
+		p := sdl.GetGL3ProcAddress(name)
+		if p == 0 {
+			t.Fatalf("missing %s", name)
+		}
+		purego.RegisterFunc(fn, p)
+	}
+	cstr := func(s string) uintptr {
+		b := append([]byte(s), 0)
+		return uintptr(unsafe.Pointer(&b[0]))
+	}
+	vblock := getBlock(prog, cstr("Uniforms_block_0Vertex"))
+	fblock := getBlock(prog, cstr("Uniforms_block_0Fragment"))
+	if vblock == ^uint32(0) || fblock == ^uint32(0) {
+		t.Fatalf("blocks not found: %d %d", vblock, fblock)
+	}
+	blockBinding(prog, vblock, 1)
+	blockBinding(prog, fblock, 3)
+
+	// Vertex UBO: pos, size, screenSize, angle, pad.
+	vu := []float32{0, 0, 160, 120, 160, 120, 0, 0}
+	// Fragment UBO: color, color2, blend, shape, gradient, pad.
+	fu := []float32{0.2, 0.8, 0.3, 1, 0, 0, 0, 0}
+	fu = append(fu, 0, 0, 0, 0)
+	var bufs [2]uint32
+	glGenBuffers(2, unsafe.Pointer(&bufs[0]))
+	glBindBuffer(0x8A11, bufs[0])
+	glBufferData(0x8A11, int32(len(vu)*4), unsafe.Pointer(&vu[0]), 0x88E4)
+	glBindBuffer(0x8A11, bufs[1])
+	glBufferData(0x8A11, int32(len(fu)*4), unsafe.Pointer(&fu[0]), 0x88E4)
+	bindRange(0x8A11, 1, bufs[0], 0, len(vu)*4)
+	bindRange(0x8A11, 3, bufs[1], 0, len(fu)*4)
+
+	quad := []float32{0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1}
+	var vbo uint32
+	glGenBuffers(1, unsafe.Pointer(&vbo))
+	glBindBuffer(0x8892, vbo)
+	glBufferData(0x8892, int32(len(quad)*4), unsafe.Pointer(&quad[0]), 0x88E4)
+	UseProgramCached(prog)
+	glEnableVertexAttribArray(0)
+	glVertexAttribPointer(0, 2, 0x1406, 0, 0, nil)
+	glDisable(0x0BE2) // GL_BLEND
+	glViewport(0, 0, 160, 120)
+	glClearColor(0, 0, 0, 1)
+	glClear(0x4000)
+	glDrawArrays(4, 0, 6)
+	var px [4]uint8
+	glReadPixels(80, 60, 1, 1, 0x1908, 0x1401, unsafe.Pointer(&px[0]))
+	if px[0] < 20 || px[1] < 100 {
+		t.Fatalf("pixel=%v, generated rect did not draw", px)
+	}
+}
