@@ -428,3 +428,14 @@ const (
 )
 
 func PrimarySDLWindowPointer() unsafe.Pointer { return sdl.PrimarySDLWindowPointer() }
+
+// GL context version selection (see meui-sdl).
+func SetGLContextVersion(major, minor int32, profile uint32) {
+	sdl.SetGLContextVersion(major, minor, profile)
+}
+
+const (
+	GLProfileCore          = sdl.GLProfileCore
+	GLProfileCompatibility = sdl.GLProfileCompatibility
+	GLProfileES            = sdl.GLProfileES
+)
