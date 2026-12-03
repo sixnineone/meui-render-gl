@@ -18,3 +18,6 @@ compatibility context.
 
 The production renderer still uses the legacy GLSL 120/ES 100 programs; the
 generated path is the migration target.
+
+When the context is GL 3.3+, `DrawColor` automatically uses the generated GLSL
+rect program with UBOs. The rest of the canvas still uses the legacy programs.

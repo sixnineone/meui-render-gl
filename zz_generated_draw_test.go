@@ -8,7 +8,17 @@ import (
 	sdl "github.com/sixnineone/meui-sdl"
 )
 
+func resetRendererForTest() {
+	rectRenderer = nil
+	generatedRect = generatedRectState{}
+	defaultRenderer = nil
+	blurRenderer = nil
+	textRenderer = nil
+	sdfBatch.ready = false
+}
+
 func TestGeneratedGLSLDraws(t *testing.T) {
+	resetRendererForTest()
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
 	if sdl.InitWindow(160, 120) == nil {
@@ -83,5 +93,38 @@ func TestGeneratedGLSLDraws(t *testing.T) {
 	glReadPixels(80, 60, 1, 1, 0x1908, 0x1401, unsafe.Pointer(&px[0]))
 	if px[0] < 20 || px[1] < 100 {
 		t.Fatalf("pixel=%v, generated rect did not draw", px)
+	}
+}
+
+func TestDrawColorUsesGeneratedGLSL(t *testing.T) {
+	resetRendererForTest()
+	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
+	defer sdl.SetGLContextVersion(2, 1, 0)
+	if sdl.InitWindow(160, 120) == nil {
+		t.Skipf("no GL: %v", sdl.InitWindowError())
+	}
+	defer sdl.Shutdown()
+	if err := InitRenderer(); err != nil {
+		t.Skipf("renderer: %v", err)
+	}
+	SetScreenSize(160, 120)
+	t.Logf("GL=%q screen=%vx%v", goStringGL(glGetString(0x1F02)), screenWidth, screenHeight)
+	if !generatedRect.ready {
+		t.Skip("generated rect not enabled")
+	}
+	glViewport(0, 0, 160, 120)
+	glClearColor(0, 0, 0, 1)
+	glClear(0x4000)
+	for glGetError() != 0 {
+	}
+	glDisable(0x0C11)
+	glDisable(0x0B71)
+	glDisable(0x0B44)
+	(&DesktopRenderer{}).DrawColor(0xFFFF0000, BlendModeNormal)
+	t.Logf("err=%d", glGetError())
+	var px [4]uint8
+	glReadPixels(80, 60, 1, 1, 0x1908, 0x1401, unsafe.Pointer(&px[0]))
+	if px[0] < 200 || px[1] > 40 || px[2] > 40 {
+		t.Fatalf("pixel=%v, generated DrawColor path not used", px)
 	}
 }

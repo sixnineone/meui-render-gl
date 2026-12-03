@@ -688,6 +688,7 @@ func InitRenderer() error {
 	glEnableGlobal = glEnableCtx
 
 	rectRenderer.ready = true
+	initGeneratedRect()
 	defaultRenderer = NewRenderer()
 	runtime.UnlockOSThread()
 	return nil

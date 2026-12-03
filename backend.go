@@ -169,6 +169,9 @@ func (d *DesktopRenderer) DrawColor(col uint32, mode BlendMode) {
 	if !rectRenderer.ready {
 		return
 	}
+	if drawGeneratedColor(col, mode) {
+		return
+	}
 	red := float32((col>>16)&0xFF) / 255
 	green := float32((col>>8)&0xFF) / 255
 	blue := float32(col&0xFF) / 255
