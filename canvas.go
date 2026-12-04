@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"github.com/golang/freetype/truetype"
+
+	"github.com/sixnineone/meui/graphics/textshape"
 )
 
 // Canvas is a simplified drawing surface for OpenGL ES.
@@ -681,6 +683,54 @@ func (c *Canvas) DrawText(text string, x, y float32, font *Font, p *Paint) {
 		// first seen in the last DrawText of a frame render as empty quads.
 		font.atlas.upload()
 		c.renderer.DrawTexturedQuads(verts, texID, p.color, false)
+	}
+}
+
+// DrawShapedRuns draws pre-shaped runs using glyph IDs. Measurement/selection
+// owns shaping; this method deliberately does not re-shape. The atlas is keyed
+// by (face, glyph ID), so ligatures and contextual forms survive.
+func (c *Canvas) DrawShapedRuns(runs []textshape.Run, x, y float32, font *Font, p *Paint) {
+	if c == nil || c.renderer == nil || font == nil || font.atlas == nil || p == nil || len(runs) == 0 {
+		return
+	}
+	c.applyBlend(p)
+	x, y = c.transformPoint(x, y)
+	x = float32(math.Round(float64(x)))
+	y = float32(math.Round(float64(y)))
+	font.atlas.upload()
+	texID := font.atlas.texID
+	verts := textScratch[:0]
+	tc := p.color
+	tr := float32((tc>>16)&0xFF) / 255
+	tg := float32((tc>>8)&0xFF) / 255
+	tb := float32(tc&0xFF) / 255
+	ta := float32((tc>>24)&0xFF) / 255
+	penX, penY := float64(x), float64(y)
+	for _, run := range runs {
+		for _, glyph := range run.Glyphs {
+			g := font.atlas.getGlyphID(glyph.GlyphID)
+			if g == nil {
+				penX += float64(glyph.Advance)
+				continue
+			}
+			gx := float32(penX+float64(glyph.XOffset)) + g.bearingX
+			gy := float32(penY+float64(glyph.YOffset)) - g.bearingY
+			gw, gh := float32(g.width), float32(g.height)
+			u0, v0 := g.uvX, g.uvY
+			u1, v1 := g.uvX+g.uvW, g.uvY+g.uvH
+			verts = append(verts,
+				gx, gy, u0, v0, tr, tg, tb, ta,
+				gx+gw, gy, u1, v0, tr, tg, tb, ta,
+				gx, gy+gh, u0, v1, tr, tg, tb, ta,
+				gx+gw, gy+gh, u1, v1, tr, tg, tb, ta,
+			)
+			penX += float64(glyph.Advance)
+		}
+	}
+	if len(verts) > 0 {
+		font.atlas.upload()
+		c.renderer.DrawTexturedQuads(verts, texID, p.color, false)
+		textScratch = verts
 	}
 }
 

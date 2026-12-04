@@ -26,11 +26,16 @@ type atlasGlyph struct {
 	width, height      int
 }
 
+type glyphKey struct {
+	face  *truetype.Font
+	index truetype.Index
+}
+
 type glyphAtlas struct {
 	font   *truetype.Font
 	size   float32
 	texID  uint32
-	glyphs map[rune]*atlasGlyph
+	glyphs map[glyphKey]*atlasGlyph
 
 	fakeBold   bool // embolden coverage at raster time (no real bold face)
 	fakeItalic bool // shear outline at raster time (no real italic face)
@@ -107,7 +112,7 @@ func newGlyphAtlas(f *truetype.Font, size float32, fakeBold, fakeItalic bool) *g
 	a := &glyphAtlas{
 		font:       f,
 		size:       size,
-		glyphs:     make(map[rune]*atlasGlyph),
+		glyphs:     make(map[glyphKey]*atlasGlyph),
 		img:        image.NewRGBA(image.Rect(0, 0, atlasResolution, atlasResolution)),
 		dirty:      true,
 		dumpSeq:    0,
@@ -130,16 +135,27 @@ func newGlyphAtlas(f *truetype.Font, size float32, fakeBold, fakeItalic bool) *g
 	return a
 }
 func (a *glyphAtlas) getGlyph(ch rune) *atlasGlyph {
+	face, idx, sub := a.resolveFace(ch)
+	return a.getGlyphBy(face, idx, sub)
+}
+
+// getGlyphID returns the atlas entry for a shaped glyph ID on the primary
+// face. This is the glyph-ID path used by shaped runs; it does not go through
+// rune→cmap resolution, so ligatures and contextual forms are preserved.
+func (a *glyphAtlas) getGlyphID(gid uint16) *atlasGlyph {
+	return a.getGlyphBy(a.font, truetype.Index(gid), 0)
+}
+
+func (a *glyphAtlas) getGlyphBy(face *truetype.Font, idx truetype.Index, ch rune) *atlasGlyph {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	if g, ok := a.glyphs[ch]; ok {
-		return g
-	}
-
-	face, idx, _ := a.resolveFace(ch)
 	if face == nil {
 		return nil
+	}
+	key := glyphKey{face: face, index: idx}
+	if g, ok := a.glyphs[key]; ok {
+		return g
 	}
 	scale := fixed.Int26_6(a.size*64.0 + 0.5) // whole device pixels
 
@@ -195,7 +211,7 @@ func (a *glyphAtlas) getGlyph(ch rune) *atlasGlyph {
 			width:   1,
 			height:  1,
 		}
-		a.glyphs[ch] = ag
+		a.glyphs[key] = ag
 		a.dirty = true
 		return ag
 	}
@@ -319,7 +335,7 @@ func (a *glyphAtlas) getGlyph(ch rune) *atlasGlyph {
 		width:    w,
 		height:   h,
 	}
-	a.glyphs[ch] = ag
+	a.glyphs[key] = ag
 	a.dirty = true
 	return ag
 }
