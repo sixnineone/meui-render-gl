@@ -12,6 +12,7 @@ import (
 
 	"github.com/golang/freetype/truetype"
 
+	coregraphics "github.com/sixnineone/meui/graphics"
 	"github.com/sixnineone/meui/graphics/textshape"
 )
 
@@ -35,6 +36,9 @@ type Canvas struct {
 
 // NewCanvas creates a new canvas for the given dimensions.
 func NewCanvas(width, height float32) *Canvas {
+	// This backend can draw glyph IDs; let core layout use shaped runs by
+	// default for complex scripts. Plain Latin keeps its existing metrics.
+	coregraphics.SetShapedTextSupport(true)
 	fullRect := Rect{Width: width, Height: height}
 	c := &Canvas{
 		width:         width,
