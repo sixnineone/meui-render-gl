@@ -1,6 +1,35 @@
 name: gl-runtime
 on: [push, workflow_dispatch]
 jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+      - name: Download SDL3
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2-win32-x64.zip -OutFile sdl3.zip
+          Expand-Archive sdl3.zip -DestinationPath sdl3
+      - name: Generated GL runtime
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\sdl3;$env:PATH"
+          $env:MEUI_GL_TESTS = "1"
+          go test -count=1 -run TestGeneratedGLSLDraws -v ./... 2>&1 | Tee-Object -FilePath gl-runtime.log
+      - name: Save result
+        if: always()
+        shell: pwsh
+        run: |
+          "status=${{ job.status }}" | Out-File -Encoding utf8 gl-runtime.txt
+          Get-Content gl-runtime.log | Out-File -Append -Encoding utf8 gl-runtime.txt
+          git config user.name CI; git config user.email ci@localhost
+          git add -f gl-runtime.txt
+          git commit -m "ci: Windows GL runtime result [skip ci]"
+          if ($LASTEXITCODE -ne 0) { exit 0 }
+          git push origin HEAD:main
   macos:
     runs-on: macos-latest
     steps:
