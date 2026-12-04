@@ -18,6 +18,7 @@ jobs:
         run: |
           $env:PATH = "$PWD\sdl3;$env:PATH"
           $env:MEUI_GL_TESTS = "1"
+          $env:MEUI_GL_REQUIRE = "1"
           go test -count=1 -run TestGeneratedGLSLDraws -v ./... 2>&1 | Tee-Object -FilePath gl-runtime.log
       - name: Save result
         if: always()
@@ -41,7 +42,7 @@ jobs:
       - name: Generated GL runtime
         run: |
           set -o pipefail
-          MEUI_GL_TESTS=1 go test -count=1 -run TestGeneratedGLSLDraws -v ./... 2>&1 | tee gl-runtime.log
+          MEUI_GL_TESTS=1 MEUI_GL_REQUIRE=1 go test -count=1 -run TestGeneratedGLSLDraws -v ./... 2>&1 | tee gl-runtime.log
       - name: Save result
         if: always()
         run: |

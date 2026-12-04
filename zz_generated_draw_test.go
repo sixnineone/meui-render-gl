@@ -32,10 +32,16 @@ func TestGeneratedGLSLDraws(t *testing.T) {
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
 	if sdl.InitWindow(160, 120) == nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("no GL: %v", sdl.InitWindowError())
+		}
 		t.Skipf("no GL: %v", sdl.InitWindowError())
 	}
 	defer sdl.Shutdown()
 	if err := InitRenderer(); err != nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("renderer: %v", err)
+		}
 		t.Skipf("renderer: %v", err)
 	}
 	SetScreenSize(160, 120)
@@ -114,10 +120,16 @@ func TestDrawColorUsesGeneratedGLSL(t *testing.T) {
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
 	if sdl.InitWindow(160, 120) == nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("no GL: %v", sdl.InitWindowError())
+		}
 		t.Skipf("no GL: %v", sdl.InitWindowError())
 	}
 	defer sdl.Shutdown()
 	if err := InitRenderer(); err != nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("renderer: %v", err)
+		}
 		t.Skipf("renderer: %v", err)
 	}
 	SetScreenSize(160, 120)
@@ -152,10 +164,16 @@ func TestDrawTrianglesUsesGeneratedGLSL(t *testing.T) {
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
 	if sdl.InitWindow(160, 120) == nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("no GL: %v", sdl.InitWindowError())
+		}
 		t.Skipf("no GL: %v", sdl.InitWindowError())
 	}
 	defer sdl.Shutdown()
 	if err := InitRenderer(); err != nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("renderer: %v", err)
+		}
 		t.Skipf("renderer: %v", err)
 	}
 	SetScreenSize(160, 120)
@@ -188,10 +206,16 @@ func TestDrawGlyphsUsesGeneratedGLSL(t *testing.T) {
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
 	if sdl.InitWindow(160, 120) == nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("no GL: %v", sdl.InitWindowError())
+		}
 		t.Skipf("no GL: %v", sdl.InitWindowError())
 	}
 	defer sdl.Shutdown()
 	if err := InitRenderer(); err != nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("renderer: %v", err)
+		}
 		t.Skipf("renderer: %v", err)
 	}
 	SetScreenSize(160, 120)
@@ -235,10 +259,16 @@ func TestSDFUsesGeneratedGLSL(t *testing.T) {
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
 	if sdl.InitWindow(160, 120) == nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("no GL: %v", sdl.InitWindowError())
+		}
 		t.Skipf("no GL: %v", sdl.InitWindowError())
 	}
 	defer sdl.Shutdown()
 	if err := InitRenderer(); err != nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("renderer: %v", err)
+		}
 		t.Skipf("renderer: %v", err)
 	}
 	SetScreenSize(160, 120)
@@ -265,10 +295,16 @@ func TestSDFImageUsesGeneratedGLSL(t *testing.T) {
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
 	if sdl.InitWindow(160, 120) == nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("no GL: %v", sdl.InitWindowError())
+		}
 		t.Skipf("no GL: %v", sdl.InitWindowError())
 	}
 	defer sdl.Shutdown()
 	if err := InitRenderer(); err != nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("renderer: %v", err)
+		}
 		t.Skipf("renderer: %v", err)
 	}
 	SetScreenSize(160, 120)
