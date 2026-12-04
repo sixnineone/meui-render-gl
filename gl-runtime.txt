@@ -5,7 +5,7 @@ go: downloading github.com/sixnineone/meui-sdl v0.1.5
 go: downloading golang.org/x/image v0.41.0
 === RUN   TestGeneratedGLSLDraws
     zz_generated_draw_test.go:43: renderer: GL functions not loaded: no current GL context
---- FAIL: TestGeneratedGLSLDraws (0.20s)
+--- FAIL: TestGeneratedGLSLDraws (0.18s)
 FAIL
-FAIL	github.com/sixnineone/meui-render-gl	0.227s
+FAIL	github.com/sixnineone/meui-render-gl	0.205s
 FAIL
