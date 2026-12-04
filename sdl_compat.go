@@ -173,6 +173,7 @@ func OpenWindowNamedInline(title string, w, h int32) (*Window, error) {
 	return sdl.OpenWindowNamedInline(title, w, h)
 }
 func Shutdown()                                   { sdl.Shutdown() }
+func SDL3PushEvent(buf []byte)                    { sdl.SDL3PushEvent(buf) }
 func ProcessEvents(w *Window)                     { sdl.ProcessEvents(w) }
 func ProcessEventsAndDispatch(w *Window)          { sdl.ProcessEventsAndDispatch(w) }
 func PumpAll()                                    { sdl.PumpAll() }
