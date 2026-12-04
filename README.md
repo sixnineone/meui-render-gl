@@ -35,10 +35,11 @@ MEUI_GL_TESTS=1 go test ./...   # needs a display + GL 3.3, opt-in
 Linux/X11 GL integration tests draw and read back generated rect, triangle,
 text and SDF output. They are opt-in because the GL context is process-global.
 
-macOS and Windows headless CI currently fail before shader dispatch with
+macOS hosted CI fails before shader dispatch with
 `GL functions not loaded: no current GL context`; SDL creates a window/context,
-but the hosted runner never makes it current. See `docs/performance.md` and the
-runtime notes for the evidence.
+but the hosted runner never makes it current. Windows hosted CI also fails to
+obtain a usable GL 3.3 context (including with Mesa llvmpipe). See
+`docs/performance.md` and the runtime notes for the evidence.
 
 ## Compatibility
 
