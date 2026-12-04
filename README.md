@@ -1,34 +1,54 @@
 # meui-render-gl
 
-OpenGL/OpenGL ES renderer for MeUI, extracted from `mobilegles`.
+OpenGL/OpenGL ES renderer for MeUI. Package `glrender`.
 
-The package is `glrender`. It contains the canvas, glyph atlas, SDF batch,
-offscreen renderer and GL state cache. Window/input code lives in `meui-sdl`;
-the public adapter remains `meui-gl`.
+This module contains the canvas, glyph atlas, SDF batch, offscreen renderer and
+GL state cache. Window/input code lives in `meui-sdl`; the public application
+adapter is `meui-gl`. Core never imports this package.
 
-`mobilegles` v0.2.1 remains published as the compatibility module for older
-imports; new code should use this module.
+## Production paths
 
-## Generated GLSL
+On a GL 3.3+ context every major batch uses generated GLSL from
+`meui-shaders`:
 
-`shaders_generated/` embeds the GLSL 330 artifacts from `meui-shaders`.
-`CompileGeneratedGLSL` compiles and links them, and the test suite draws a
-generated rect program with UBOs and verifies the pixel under a GL 3.3
-compatibility context.
+| Path | Generated shader |
+|---|---|
+| solid color / rect batch | `rect.vert/frag` |
+| triangle batch | `tri.vert/frag` |
+| glyph text | `text.vert/frag` |
+| SDF shapes and images | `sdf8.vert/frag` (eight 2D atlas samplers) |
 
-The production renderer still uses the legacy GLSL 120/ES 100 programs; the
-generated path is the migration target.
+`CompileGeneratedGLSL` compiles and links the embedded artifacts. Older GL 2.1 /
+GLES 2.0 contexts keep the legacy GLSL 120/ES 100 fallback.
 
-When the context is GL 3.3+, `DrawColor` automatically uses the generated GLSL
-rect program with UBOs. The rest of the canvas still uses the legacy programs.
+The generated programs use the resource layout the renderer actually binds:
+vertex textures set 0, vertex uniforms set 1, fragment textures/samplers set 2,
+fragment uniforms set 3.
 
-On GL 3.3+, the triangle batch also uses the generated `tri.vert/frag` shaders;
-`TestDrawTrianglesUsesGeneratedGLSL` verifies the pixel readback.
+## Tests
 
-On GL 3.3+, glyph batches use the generated `text.vert/frag` program; image
-quads stay in the SDF stream. Opt-in GL integration tests run with
-`MEUI_GL_TESTS=1 go test ./...`.
+```sh
+go test ./...
+MEUI_GL_TESTS=1 go test ./...   # needs a display + GL 3.3, opt-in
+```
 
-On GL 3.3+, the SDF/image stream uses the generated `sdf8` fragment variant that
-keeps the eight 2D atlas samplers. All major production batches now have
-generated shader paths.
+Linux/X11 GL integration tests draw and read back generated rect, triangle,
+text and SDF output. They are opt-in because the GL context is process-global.
+
+macOS and Windows headless CI currently fail before shader dispatch with
+`GL functions not loaded: no current GL context`; SDL creates a window/context,
+but the hosted runner never makes it current. See `docs/performance.md` and the
+runtime notes for the evidence.
+
+## Compatibility
+
+`mobilegles` remains published for old imports but is no longer in the current
+stack. New code should use:
+
+```text
+meui-render-gl  GL renderer
+meui-sdl        window/input
+meui-gl         application-facing SDL3 + GL adapter
+```
+
+MIT.
