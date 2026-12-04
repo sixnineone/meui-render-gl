@@ -705,63 +705,45 @@ func (c *Canvas) DrawShapedRuns(runs []textshape.Run, x, y float32, font *Font, 
 	tg := float32((tc>>8)&0xFF) / 255
 	tb := float32(tc&0xFF) / 255
 	ta := float32((tc>>24)&0xFF) / 255
+
+	// UAX #9 L2: reorder runs into visual left-to-right slots. Glyphs inside an
+	// RTL run are already in visual (right-to-left) order.
+	visual := visualRunOrder(runs)
+	cursor := float64(x)
 	penY := float64(y)
-	rtl := true
-	for _, run := range runs {
-		if run.Direction != textshape.RTL {
-			rtl = false
-			break
+	for _, run := range visual {
+		slot := cursor
+		cursor += float64(run.Advance)
+		penX := slot
+		step := 1.0
+		if run.Direction == textshape.RTL {
+			penX = slot + float64(run.Advance)
+			step = -1
 		}
-	}
-	if rtl {
-		// Runs are logical; glyphs within a run are visual (right-to-left).
-		// Place the last logical run at the right edge and walk back.
-		total := 0.0
-		for _, run := range runs {
-			total += float64(run.Advance)
-		}
-		penX := float64(x) + total
-		for _, run := range runs {
-			for _, glyph := range run.Glyphs {
-				g := font.atlas.getGlyphID(glyph.GlyphID)
-				penX -= float64(glyph.Advance)
-				if g == nil {
-					continue
-				}
-				gx := float32(penX+float64(glyph.XOffset)) + g.bearingX
-				gy := float32(penY+float64(glyph.YOffset)) - g.bearingY
-				gw, gh := float32(g.width), float32(g.height)
-				u0, v0 := g.uvX, g.uvY
-				u1, v1 := g.uvX+g.uvW, g.uvY+g.uvH
-				verts = append(verts,
-					gx, gy, u0, v0, tr, tg, tb, ta,
-					gx+gw, gy, u1, v0, tr, tg, tb, ta,
-					gx, gy+gh, u0, v1, tr, tg, tb, ta,
-					gx+gw, gy+gh, u1, v1, tr, tg, tb, ta,
-				)
+		for _, glyph := range run.Glyphs {
+			g := font.atlas.getGlyphID(glyph.GlyphID)
+			if step < 0 {
+				penX += step * float64(glyph.Advance)
 			}
-		}
-	} else {
-		penX := float64(x)
-		for _, run := range runs {
-			for _, glyph := range run.Glyphs {
-				g := font.atlas.getGlyphID(glyph.GlyphID)
-				if g == nil {
-					penX += float64(glyph.Advance)
-					continue
+			if g == nil {
+				if step > 0 {
+					penX += step * float64(glyph.Advance)
 				}
-				gx := float32(penX+float64(glyph.XOffset)) + g.bearingX
-				gy := float32(penY+float64(glyph.YOffset)) - g.bearingY
-				gw, gh := float32(g.width), float32(g.height)
-				u0, v0 := g.uvX, g.uvY
-				u1, v1 := g.uvX+g.uvW, g.uvY+g.uvH
-				verts = append(verts,
-					gx, gy, u0, v0, tr, tg, tb, ta,
-					gx+gw, gy, u1, v0, tr, tg, tb, ta,
-					gx, gy+gh, u0, v1, tr, tg, tb, ta,
-					gx+gw, gy+gh, u1, v1, tr, tg, tb, ta,
-				)
-				penX += float64(glyph.Advance)
+				continue
+			}
+			gx := float32(penX+float64(glyph.XOffset)) + g.bearingX
+			gy := float32(penY+float64(glyph.YOffset)) - g.bearingY
+			gw, gh := float32(g.width), float32(g.height)
+			u0, v0 := g.uvX, g.uvY
+			u1, v1 := g.uvX+g.uvW, g.uvY+g.uvH
+			verts = append(verts,
+				gx, gy, u0, v0, tr, tg, tb, ta,
+				gx+gw, gy, u1, v0, tr, tg, tb, ta,
+				gx, gy+gh, u0, v1, tr, tg, tb, ta,
+				gx+gw, gy+gh, u1, v1, tr, tg, tb, ta,
+			)
+			if step > 0 {
+				penX += step * float64(glyph.Advance)
 			}
 		}
 	}
@@ -770,6 +752,44 @@ func (c *Canvas) DrawShapedRuns(runs []textshape.Run, x, y float32, font *Font, 
 		c.renderer.DrawTexturedQuads(verts, texID, p.color, false)
 		textScratch = verts
 	}
+}
+
+// visualRunOrder applies the UAX #9 L2 reversal pass to logical runs. Levels
+// are the bidi embedding levels carried by textshape.
+func visualRunOrder(runs []textshape.Run) []textshape.Run {
+	out := append([]textshape.Run(nil), runs...)
+	if len(out) < 2 {
+		return out
+	}
+	maxLevel, minOdd := uint8(0), uint8(255)
+	for _, r := range out {
+		if r.Level > maxLevel {
+			maxLevel = r.Level
+		}
+		if r.Level%2 == 1 && r.Level < minOdd {
+			minOdd = r.Level
+		}
+	}
+	if minOdd == 255 {
+		return out
+	}
+	for level := int(maxLevel); level >= int(minOdd); level-- {
+		for i := 0; i < len(out); {
+			if int(out[i].Level) < level {
+				i++
+				continue
+			}
+			j := i
+			for j < len(out) && int(out[j].Level) >= level {
+				j++
+			}
+			for l, r := i, j-1; l < r; l, r = l+1, r-1 {
+				out[l], out[r] = out[r], out[l]
+			}
+			i = j
+		}
+	}
+	return out
 }
 
 // DrawSimpleString draws simple text using the system font
