@@ -1,0 +1,23 @@
+name: gl-runtime
+on: [push, workflow_dispatch]
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+      - run: brew install sdl3
+      - name: Generated GL runtime
+        run: |
+          set -o pipefail
+          MEUI_GL_TESTS=1 go test -count=1 -run TestGeneratedGLSLDraws -v ./... 2>&1 | tee gl-runtime.log
+      - name: Save result
+        if: always()
+        run: |
+          { echo "status=${{ job.status }}"; cat gl-runtime.log; } > gl-runtime.txt
+          git config user.name CI; git config user.email ci@localhost
+          git add -f gl-runtime.txt
+          git commit -m "ci: macOS GL runtime result [skip ci]" || true
+          git push origin HEAD:main || true
