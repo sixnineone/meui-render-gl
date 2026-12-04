@@ -13,10 +13,20 @@ jobs:
         run: |
           Invoke-WebRequest -Uri https://github.com/libsdl-org/SDL/releases/download/release-3.4.2/SDL3-3.4.2-win32-x64.zip -OutFile sdl3.zip
           Expand-Archive sdl3.zip -DestinationPath sdl3
+      - name: Download Mesa software OpenGL
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z -OutFile mesa.7z
+          7z x -y mesa.7z -omesa
+          Copy-Item mesa\x64\*.dll .
+          Get-ChildItem *.dll
       - name: Generated GL runtime
         shell: pwsh
         run: |
-          $env:PATH = "$PWD\sdl3;$env:PATH"
+          $env:PATH = "$PWD;$PWD\sdl3;$env:PATH"
+          $env:GALLIUM_DRIVER = "llvmpipe"
+          $env:LIBGL_ALWAYS_SOFTWARE = "1"
+          $env:MESA_GL_VERSION_OVERRIDE = "4.5"
           $env:MEUI_GL_TESTS = "1"
           $env:MEUI_GL_REQUIRE = "1"
           go test -count=1 -run TestGeneratedGLSLDraws -v ./... 2>&1 | Tee-Object -FilePath gl-runtime.log
