@@ -705,26 +705,64 @@ func (c *Canvas) DrawShapedRuns(runs []textshape.Run, x, y float32, font *Font, 
 	tg := float32((tc>>8)&0xFF) / 255
 	tb := float32(tc&0xFF) / 255
 	ta := float32((tc>>24)&0xFF) / 255
-	penX, penY := float64(x), float64(y)
+	penY := float64(y)
+	rtl := true
 	for _, run := range runs {
-		for _, glyph := range run.Glyphs {
-			g := font.atlas.getGlyphID(glyph.GlyphID)
-			if g == nil {
-				penX += float64(glyph.Advance)
-				continue
+		if run.Direction != textshape.RTL {
+			rtl = false
+			break
+		}
+	}
+	if rtl {
+		// Runs are logical; glyphs within a run are visual (right-to-left).
+		// Place the last logical run at the right edge and walk back.
+		total := 0.0
+		for _, run := range runs {
+			total += float64(run.Advance)
+		}
+		penX := float64(x) + total
+		for _, run := range runs {
+			for _, glyph := range run.Glyphs {
+				g := font.atlas.getGlyphID(glyph.GlyphID)
+				penX -= float64(glyph.Advance)
+				if g == nil {
+					continue
+				}
+				gx := float32(penX+float64(glyph.XOffset)) + g.bearingX
+				gy := float32(penY+float64(glyph.YOffset)) - g.bearingY
+				gw, gh := float32(g.width), float32(g.height)
+				u0, v0 := g.uvX, g.uvY
+				u1, v1 := g.uvX+g.uvW, g.uvY+g.uvH
+				verts = append(verts,
+					gx, gy, u0, v0, tr, tg, tb, ta,
+					gx+gw, gy, u1, v0, tr, tg, tb, ta,
+					gx, gy+gh, u0, v1, tr, tg, tb, ta,
+					gx+gw, gy+gh, u1, v1, tr, tg, tb, ta,
+				)
 			}
-			gx := float32(penX+float64(glyph.XOffset)) + g.bearingX
-			gy := float32(penY+float64(glyph.YOffset)) - g.bearingY
-			gw, gh := float32(g.width), float32(g.height)
-			u0, v0 := g.uvX, g.uvY
-			u1, v1 := g.uvX+g.uvW, g.uvY+g.uvH
-			verts = append(verts,
-				gx, gy, u0, v0, tr, tg, tb, ta,
-				gx+gw, gy, u1, v0, tr, tg, tb, ta,
-				gx, gy+gh, u0, v1, tr, tg, tb, ta,
-				gx+gw, gy+gh, u1, v1, tr, tg, tb, ta,
-			)
-			penX += float64(glyph.Advance)
+		}
+	} else {
+		penX := float64(x)
+		for _, run := range runs {
+			for _, glyph := range run.Glyphs {
+				g := font.atlas.getGlyphID(glyph.GlyphID)
+				if g == nil {
+					penX += float64(glyph.Advance)
+					continue
+				}
+				gx := float32(penX+float64(glyph.XOffset)) + g.bearingX
+				gy := float32(penY+float64(glyph.YOffset)) - g.bearingY
+				gw, gh := float32(g.width), float32(g.height)
+				u0, v0 := g.uvX, g.uvY
+				u1, v1 := g.uvX+g.uvW, g.uvY+g.uvH
+				verts = append(verts,
+					gx, gy, u0, v0, tr, tg, tb, ta,
+					gx+gw, gy, u1, v0, tr, tg, tb, ta,
+					gx, gy+gh, u0, v1, tr, tg, tb, ta,
+					gx+gw, gy+gh, u1, v1, tr, tg, tb, ta,
+				)
+				penX += float64(glyph.Advance)
+			}
 		}
 	}
 	if len(verts) > 0 {
