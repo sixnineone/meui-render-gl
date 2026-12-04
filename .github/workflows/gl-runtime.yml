@@ -55,7 +55,7 @@ jobs:
       - name: Generated GL runtime
         run: |
           set -o pipefail
-          MEUI_GL_TESTS=1 MEUI_GL_REQUIRE=1 go test -count=1 -run TestGeneratedGLSLDraws -v ./... 2>&1 | tee gl-runtime.log
+          SDL_VIDEODRIVER=offscreen MEUI_GL_TESTS=1 MEUI_GL_REQUIRE=1 go test -count=1 -run TestGeneratedGLSLDraws -v ./... 2>&1 | tee gl-runtime.log
       - name: Publish diagnostics issue
         if: failure()
         uses: actions/github-script@v7
