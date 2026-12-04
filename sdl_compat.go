@@ -177,6 +177,7 @@ func ProcessEvents(w *Window)                     { sdl.ProcessEvents(w) }
 func ProcessEventsAndDispatch(w *Window)          { sdl.ProcessEventsAndDispatch(w) }
 func PumpAll()                                    { sdl.PumpAll() }
 func SwapWindow()                                 { sdl.SwapWindow() }
+func SetSwapInterval(n int)                       { sdl.SetSwapInterval(n) }
 func SetSwapInterval0()                           { sdl.SetSwapInterval0() }
 func SetClipboardText(s string)                   { sdl.SetClipboardText(s) }
 func GetClipboardText() string                    { return sdl.GetClipboardText() }
