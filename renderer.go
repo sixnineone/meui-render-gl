@@ -1272,8 +1272,18 @@ func flushBatches() {
 		// LCD subpixel text is premultiplied PER CHANNEL, so the color
 		// factor must be ONE_MINUS_SRC_COLOR; the separate alpha spec
 		// keeps the framebuffer's opacity compositing sane.
+		lcd := os.Getenv("MEUI_TEXT_LCD") == "1"
 		if glBlendFuncSeparate != nil {
-			glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+			if lcd && !textBatch.isImage {
+				// LCD subpixel glyph masks are premultiplied per channel.
+				glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_COLOR, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+			} else {
+				// Grayscale coverage and image textures are premultiplied
+				// by ALPHA. Attenuating the destination by the glyph COLOR
+				// (ONE_MINUS_SRC_COLOR) erased dark-on-light text: a dark
+				// ink leaves the white destination almost untouched.
+				glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+			}
 		} else if glBlendFunc != nil {
 			glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
 		}
