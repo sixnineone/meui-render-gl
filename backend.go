@@ -235,6 +235,28 @@ func (d *DesktopRenderer) DrawTriangles(verts []float32, color Color) {
 	triBatch.dirty = true
 }
 
+// drawPathTriangles is the no-stencil fallback for filled paths. The input is
+// already tessellated (pos2, bary3, color4); expand it with clip attributes and
+// draw through the same triangle program.
+func (d *DesktopRenderer) drawPathTriangles(tris []float32) {
+	flushBatches()
+	cacheUseProgram(rectRenderer.triProgram)
+	stride := int32(52)
+	expanded := appendWithClip(nil, tris, 9)
+	cacheBindVBO(rectRenderer.triVBO)
+	cacheEnableAttrib(uint32(rectRenderer.triPosAttrLoc))
+	glVertexAttribPointer(uint32(rectRenderer.triPosAttrLoc), 2, GL_FLOAT, 0, stride, unsafe.Pointer(nil))
+	cacheEnableAttrib(uint32(rectRenderer.triBaryAttrLoc))
+	glVertexAttribPointer(uint32(rectRenderer.triBaryAttrLoc), 3, GL_FLOAT, 0, stride, ptrOffset(8))
+	cacheEnableAttrib(uint32(rectRenderer.triColorAttrLoc))
+	glVertexAttribPointer(uint32(rectRenderer.triColorAttrLoc), 4, GL_FLOAT, 0, stride, ptrOffset(20))
+	glVertexAttribPointer(uint32(rectRenderer.triClipMinLoc), 2, GL_FLOAT, 0, stride, ptrOffset(36))
+	glVertexAttribPointer(uint32(rectRenderer.triClipMaxLoc), 2, GL_FLOAT, 0, stride, ptrOffset(44))
+	glUniform2f(rectRenderer.triScreenSizeLoc, rectRenderer.screenWidth, rectRenderer.screenHeight)
+	uploadBatchData(rectRenderer.triVBO, &pathFillCap, expanded)
+	glDrawArrays(GL_TRIANGLES, 0, int32(len(expanded)/13))
+}
+
 // DrawPathFill fills a tessellated path using stencil-then-cover: triangles
 // increment the stencil (no color writes), then the path's bounding quad is
 // drawn where the stencil is non-zero. This gives exact, seam-free coverage —
@@ -243,8 +265,24 @@ func (d *DesktopRenderer) DrawTriangles(verts []float32, color Color) {
 // Call on the GL thread. Vertices are pre-transformed (x,y,bary ×5 floats).
 var pathFillCap int32
 
+var pathStencilKnown bool
+var pathStencilBits int32
+
 func (d *DesktopRenderer) DrawPathFill(tris []float32, color Color, bounds Rect) {
 	if !rectRenderer.ready || len(tris) == 0 {
+		return
+	}
+	if !pathStencilKnown {
+		if glGetIntegerv != nil {
+			glGetIntegerv(0x0D57 /* GL_STENCIL_BITS */, uintptr(unsafe.Pointer(&pathStencilBits)))
+		}
+		pathStencilKnown = true
+	}
+	if pathStencilBits == 0 {
+		// No stencil attachment: the cover pass would fill the bounding box
+		// (a pie became a blue rectangle). Draw the tessellated triangles
+		// directly instead; convex wedges have no internal overlap.
+		d.drawPathTriangles(tris)
 		return
 	}
 	if os.Getenv("MEUI_FLUSH_DEBUG") != "" && (bounds.Width > 400 || bounds.Height > 400 || bounds.X < -200 || bounds.Y < -200) {
