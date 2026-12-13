@@ -3,8 +3,6 @@ package glrender
 // Backend API — exported functions that platform backends (android, ios) use
 // to delegate rendering to the shared GL infrastructure.
 
-import "sync/atomic"
-
 func FlushBatches() { flushBatches() }
 
 // PendingBatchVerts reports how many vertices are still queued in ANY of the
@@ -55,7 +53,7 @@ func DrawTrianglesBatch(verts []float32, color Color) {
 	if textBatch.dirty {
 		flushBatches()
 	}
-	atomic.AddInt64(&statPrimitives, 1)
+	addPrimitives(1)
 	triBatch.verts = append(triBatch.verts, verts...)
 	triBatch.dirty = true
 }
@@ -70,7 +68,7 @@ func DrawTexturedQuadsBatch(verts []float32, texID uint32, color Color, isImage 
 	if flushKey {
 		flushBatches()
 	}
-	atomic.AddInt64(&statPrimitives, 1)
+	addPrimitives(1)
 	textBatch.texID = texID
 	textBatch.verts = append(textBatch.verts, verts...)
 	textBatch.dirty = true

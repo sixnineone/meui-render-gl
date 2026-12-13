@@ -1,8 +1,6 @@
 package glrender
 
-import (
-	"sync/atomic"
-)
+import ()
 
 // appendShape appends one shape (6 rect verts or a circle fan) to the
 // shape batch with the current clip stamped per vertex. shapeType:
@@ -12,7 +10,7 @@ func appendShape(center, half [2]float32, angle float32, color Color, shapeType 
 	if triBatch.dirty || textBatch.dirty {
 		flushBatches() // strict draw-order
 	}
-	atomic.AddInt64(&statPrimitives, 1)
+	addPrimitives(1)
 	c0, c1, c2, c3 := curClipQuad()
 	r := float32((color>>16)&0xFF) / 255
 	g := float32((color>>8)&0xFF) / 255

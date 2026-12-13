@@ -22,6 +22,11 @@ var (
 	statPrimitives int64 // geometry primitives submitted (rects, tris, quads, lines)
 	statDrawCalls  int64 // glDrawArrays/DrawElements/Draw* invocations
 	statFlushes    int64 // batch flush operations
+	// pendingPrimitives accumulates locally between flushes (see
+	// addPrimitives): GetFrameStats is read at frame boundaries after a
+	// flush, so publishing once per flush keeps counts exact where read
+	// without a locked atomic per primitive.
+	pendingPrimitives int64
 )
 
 // FrameStats is a snapshot of renderer activity counters.
@@ -31,8 +36,23 @@ type FrameStats struct {
 	Flushes    int64
 }
 
+// addPrimitives records n submitted primitives. Local accumulation is
+// flushed into the atomic counter on the next batch flush
+// (publishPrimitives) and by GetFrameStats itself.
+func addPrimitives(n int64) {
+	pendingPrimitives += n
+}
+
+func publishPrimitives() {
+	if pendingPrimitives != 0 {
+		atomic.AddInt64(&statPrimitives, pendingPrimitives)
+		pendingPrimitives = 0
+	}
+}
+
 // GetFrameStats returns and resets the counters.
 func GetFrameStats() FrameStats {
+	publishPrimitives()
 	return FrameStats{
 		Primitives: atomic.SwapInt64(&statPrimitives, 0),
 		DrawCalls:  atomic.SwapInt64(&statDrawCalls, 0),
@@ -560,6 +580,7 @@ func flushSDFBatch() {
 	}
 	atomic.AddInt64(&statDrawCalls, 1)
 	atomic.AddInt64(&statFlushes, 1)
+	publishPrimitives()
 	if envFlushDebug.isSet() {
 		fmt.Printf("[SDF flush] drew quads=%d verts=%d texs=%d\n", sdfBatch.quads, len(sdfBatch.verts)/21, sdfBatch.texCount)
 	}
@@ -671,7 +692,7 @@ func SDFBatchRect(x, y, w, h, radius float32, color Color, style int32, strokeW,
 			gv.b[0], gv.b[1], gv.b[2], gv.b[3], // aGradB
 		)
 	}
-	atomic.AddInt64(&statPrimitives, 1)
+	addPrimitives(1)
 	if envFlushDebug.isSet() && w < 500 {
 		fmt.Printf("[SDF rect] (%.0f,%.0f %.0fx%.0f r=%.0f color=%08x) frame-quad#=%d\n", x, y, w, h, radius, color, sdfBatch.quads)
 	}
@@ -764,7 +785,7 @@ func SDFBatchTriangles(verts []float32) {
 				gv.b[0], gv.b[1], gv.b[2], gv.b[3], // aGradB
 			)
 		}
-		atomic.AddInt64(&statPrimitives, 1)
+		addPrimitives(1)
 		sdfStampBatchStart()
 		sdfBatch.quads++
 		if sdfBatch.quads >= int(quadIBOMaxQuads) {
@@ -814,7 +835,7 @@ func SDFBatchTexturedQuads(verts []float32, texID uint32, isImage bool) {
 				0, 0, 0, 0, // aGradB
 			)
 		}
-		atomic.AddInt64(&statPrimitives, 1)
+		addPrimitives(1)
 		sdfStampBatchStart()
 		sdfBatch.quads++
 		if sdfBatch.quads >= int(quadIBOMaxQuads) {
