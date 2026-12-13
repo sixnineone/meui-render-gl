@@ -38,8 +38,16 @@ type glyphAtlas struct {
 	glyphs map[glyphKey]*atlasGlyph
 	// resolveCache memoises rune -> (face,index,sub-rune) so the
 	// per-glyph cmap binary search (Font.Index) runs once per distinct
-	// rune per atlas instead of on every frame. Guarded by mu.
+	// rune per atlas instead of on every frame.
 	resolveCache map[rune]resolvedGlyph
+	// asciiGlyphs/asciiResolved are direct-indexed fast paths for
+	// printable ASCII — the overwhelmingly common case — replacing two
+	// map lookups + an RWMutex round-trip per glyph with array reads.
+	// Filled by getGlyphBy on first rasterise; read lock-free after
+	// (UI-thread paint contract). Nil entry = not yet rasterised.
+	asciiGlyphs   [95]*atlasGlyph
+	asciiResolved [95]resolvedGlyph
+	asciiReady    [95]bool
 
 	fakeBold   bool // embolden coverage at raster time (no real bold face)
 	fakeItalic bool // shear outline at raster time (no real italic face)
@@ -78,27 +86,23 @@ var glyphSubstitutions = map[rune]rune{
 // color-emoji-only codepoints. The substituted rune must be what gets
 // drawn — rasterizing the original would produce .notdef.
 func (a *glyphAtlas) resolveFace(ch rune) (*truetype.Font, truetype.Index, rune) {
-	// Warm-cache fast path: ASCII printable runes resolved identically
-	// need no cmap search. The map read is under the same RWMutex as
-	// the glyph cache (read lock here; write lock only on miss fill).
-	if a.font != nil && ch >= 32 && ch < 127 {
-		a.mu.RLock()
-		if r, ok := a.resolveCache[ch]; ok {
-			a.mu.RUnlock()
-			return r.face, r.idx, r.sub
-		}
-		a.mu.RUnlock()
+	// Warm-cache fast path: array read, no lock, no map.
+	if a.font != nil && ch >= 32 && ch < 127 && a.asciiReady[ch-32] {
+		r := a.asciiResolved[ch-32]
+		return r.face, r.idx, r.sub
 	}
 	face, idx, sub := a.resolveFaceUncached(ch)
 	if a.font != nil && ch >= 32 && ch < 127 {
-		a.mu.Lock()
-		a.resolveCache[ch] = resolvedGlyph{face: face, idx: idx, sub: sub}
-		a.mu.Unlock()
+		a.asciiResolved[ch-32] = resolvedGlyph{face: face, idx: idx, sub: sub}
+		a.asciiReady[ch-32] = true
 	} else if a.font != nil {
-		// Non-ASCII: still memoise (distinct runes are bounded by the
-		// glyph cache itself) — cheap map, avoids repeat cmap walks
-		// for e.g. accented Latin in running text.
+		// Non-ASCII: memoise in the map (distinct runes bounded by the
+		// glyph cache itself). Written under mu because resolveFace
+		// can be reached from layout threads sharing this atlas.
 		a.mu.Lock()
+		if a.resolveCache == nil {
+			a.resolveCache = make(map[rune]resolvedGlyph)
+		}
 		a.resolveCache[ch] = resolvedGlyph{face: face, idx: idx, sub: sub}
 		a.mu.Unlock()
 	}
@@ -174,6 +178,11 @@ func newGlyphAtlas(f *truetype.Font, size float32, fakeBold, fakeItalic bool) *g
 	return a
 }
 func (a *glyphAtlas) getGlyph(ch rune) *atlasGlyph {
+	if ch >= 32 && ch < 127 {
+		if g := a.asciiGlyphs[ch-32]; g != nil {
+			return g
+		}
+	}
 	face, idx, sub := a.resolveFace(ch)
 	return a.getGlyphBy(face, idx, sub)
 }
@@ -258,6 +267,9 @@ func (a *glyphAtlas) getGlyphBy(face *truetype.Font, idx truetype.Index, ch rune
 			height:  1,
 		}
 		a.glyphs[key] = ag
+		if ch >= 32 && ch < 127 {
+			a.asciiGlyphs[ch-32] = ag
+		}
 		a.dirty = true
 		return ag
 	}
@@ -382,6 +394,9 @@ func (a *glyphAtlas) getGlyphBy(face *truetype.Font, idx truetype.Index, ch rune
 		height:   h,
 	}
 	a.glyphs[key] = ag
+	if ch >= 32 && ch < 127 {
+		a.asciiGlyphs[ch-32] = ag
+	}
 	a.dirty = true
 	return ag
 }
