@@ -967,7 +967,14 @@ var scissorState struct {
 }
 
 // setScissorTracked updates the GL scissor and the Go-side mirror.
+// Deduped: Save/Restore pairs re-sync the same rect constantly (every
+// widget paint), and each glScissor is a purego crossing (~1µs). When the
+// mirror already holds this rect the GL call is skipped; correctness is
+// unchanged because the mirror is the value stamped into vertices.
 func setScissorTracked(x, y, w, h int32) {
+	if scissorState.active && scissorState.x == x && scissorState.y == y && scissorState.w == w && scissorState.h == h {
+		return
+	}
 	if glScissorGlobal != nil {
 		glScissorGlobal(x, y, w, h)
 	}

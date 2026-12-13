@@ -354,9 +354,13 @@ func (d *DesktopRenderer) DrawTexturedQuads(verts []float32, texID uint32, color
 	// Unified batch: glyphs and images ride the SDF vertex stream with a
 	// per-vertex mode, so shape↔text alternation no longer flushes the
 	// frame apart (O2/O4 follow-up; measured 236 draws/frame → 1-3).
+	// The SDF fragment shader's mode-1 arm is the same premultiplied
+	// glyph composite the generated text shader performs (verified in
+	// sdf8.frag.glsl), so non-LCD text joins the unified batch; the
+	// generated text program is only the fallback when SDF is off.
 	// LCD subpixel glyphs and SDF-disabled debugging keep the old
 	// separate batch path (their per-channel blend differs).
-	if sdfBatch.ready && os.Getenv("MEUI_SKIP_SDF") != "1" && os.Getenv("MEUI_TEXT_LCD") != "1" && (isImage || !generatedText.ready) {
+	if sdfBatch.ready && os.Getenv("MEUI_SKIP_SDF") != "1" && os.Getenv("MEUI_TEXT_LCD") != "1" {
 		if !isImage && os.Getenv("MEUI_SKIP_TEXT") == "1" {
 			return
 		}
