@@ -54,8 +54,13 @@ func initGeneratedSDF() {
 	generatedSDF = st
 }
 
+var sdfUBOScratch [100]float32
+
 func bindGeneratedSDFUniforms(clipEnabled float32) {
-	u := make([]float32, 100)
+	u := sdfUBOScratch[:]
+	for i := range u {
+		u[i] = 0
+	}
 	u[0], u[1] = screenWidth, screenHeight
 	u[2] = clipEnabled
 	for i := 0; i < sdfMaxClipPlanes; i++ {
@@ -66,12 +71,13 @@ func bindGeneratedSDFUniforms(clipEnabled float32) {
 			u[base+2] = 1
 		}
 	}
+	// One upload into the vertex UBO; the fragment UBO is bound to the
+	// same buffer object (both blocks read identical layout values:
+	// screen size, clip enable, clip planes), halving the crossings.
 	glBindBuffer(0x8A11, generatedSDF.uboV)
 	glBufferData(0x8A11, int32(len(u)*4), unsafe.Pointer(&u[0]), 0x88E8)
 	glBindBufferRange(0x8A11, 1, generatedSDF.uboV, 0, len(u)*4)
-	glBindBuffer(0x8A11, generatedSDF.uboF)
-	glBufferData(0x8A11, int32(len(u)*4), unsafe.Pointer(&u[0]), 0x88E8)
-	glBindBufferRange(0x8A11, 3, generatedSDF.uboF, 0, len(u)*4)
+	glBindBufferRange(0x8A11, 3, generatedSDF.uboV, 0, len(u)*4)
 	for i := 0; i < 8; i++ {
 		if generatedSDF.samplerLoc[i] >= 0 {
 			glUniform1i(generatedSDF.samplerLoc[i], int32(i))

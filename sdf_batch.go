@@ -105,6 +105,7 @@ const sdfMaxClipPlanes = 24
 type sdfBatchData struct {
 	program       uint32
 	vbo           uint32
+	vao           uint32 // VAO with the 16 attrib pointers baked in (0 = legacy path)
 	vboCap        int32
 	quads         int
 	posLoc        int32
@@ -243,6 +244,41 @@ func initSDFRenderer() {
 	glGenBuffers(1, unsafe.Pointer(&sdfBatch.vbo))
 	sdfBatch.verts = make([]float32, 0, 4096)
 	sdfBatch.ready = true
+
+	// Bake the 16 attribute pointers into a VAO once (GL 3.x). The
+	// legacy per-flush pointer setup was 16 purego crossings/frame for
+	// state that never changes; with a VAO the flush binds the VAO and
+	// uploads. VAO creation is best-effort: contexts without it keep
+	// the legacy path (sdfBatch.vao stays 0).
+	if glGenVertexArrays != nil && glBindVertexArray != nil {
+		glGenVertexArrays(1, unsafe.Pointer(&sdfBatch.vao))
+		if sdfBatch.vao != 0 {
+			cacheBindVAO(sdfBatch.vao)
+			cacheBindVBO(sdfBatch.vbo)
+			const vaoStride = int32(128)
+			glVertexAttribPointer(0, 2, GL_FLOAT, 0, vaoStride, unsafe.Pointer(nil))
+			glVertexAttribPointer(1, 2, GL_FLOAT, 0, vaoStride, ptrOffset(8))
+			glVertexAttribPointer(2, 2, GL_FLOAT, 0, vaoStride, ptrOffset(16))
+			glVertexAttribPointer(3, 1, GL_FLOAT, 0, vaoStride, ptrOffset(24))
+			glVertexAttribPointer(4, 1, GL_FLOAT, 0, vaoStride, ptrOffset(28))
+			glVertexAttribPointer(5, 1, GL_FLOAT, 0, vaoStride, ptrOffset(32))
+			glVertexAttribPointer(6, 4, GL_FLOAT, 0, vaoStride, ptrOffset(36))
+			glVertexAttribPointer(7, 2, GL_FLOAT, 0, vaoStride, ptrOffset(52))
+			glVertexAttribPointer(8, 2, GL_FLOAT, 0, vaoStride, ptrOffset(60))
+			glVertexAttribPointer(9, 2, GL_FLOAT, 0, vaoStride, ptrOffset(68))
+			glVertexAttribPointer(10, 1, GL_FLOAT, 0, vaoStride, ptrOffset(76))
+			glVertexAttribPointer(11, 1, GL_FLOAT, 0, vaoStride, ptrOffset(80))
+			glVertexAttribPointer(12, 1, GL_FLOAT, 0, vaoStride, ptrOffset(84))
+			glVertexAttribPointer(13, 2, GL_FLOAT, 0, vaoStride, ptrOffset(88))
+			glVertexAttribPointer(14, 4, GL_FLOAT, 0, vaoStride, ptrOffset(96))
+			glVertexAttribPointer(15, 4, GL_FLOAT, 0, vaoStride, ptrOffset(112))
+			for i := uint32(0); i < 16; i++ {
+				glEnableVertexAttribArray(i)
+			}
+			cacheBindVAO(0)
+			InvalidateAttribsForVAO()
+		}
+	}
 
 	if quadIBO == 0 {
 		buildQuadIndexBuffer(16384)
@@ -391,26 +427,38 @@ func flushSDFBatch() {
 		cacheUseProgram(sdfBatch.program)
 	}
 	stride := int32(128) // 32 floats: pos2 local2 half2 radius1 style1 strokeW1 color4 clipMin2 clipMax2 uv2 mode1 texUnit1 aa1 clipRange2 gradA4 gradB4
-	cacheBindVBO(sdfBatch.vbo)
-	uploadBatchData(sdfBatch.vbo, &sdfBatch.vboCap, sdfBatch.verts)
+	_ = stride
+	if sdfBatch.vao != 0 {
+		// VAO fast path: attrib pointers/enables are baked in. Bind the
+		// VAO, upload into its VBO, draw. Attrib-mask bookkeeping is
+		// inside the VAO; the process-global mirror is invalidated so
+		// legacy flushes after this one re-sync under the default VAO.
+		cacheBindVAO(sdfBatch.vao)
+		InvalidateAttribsForVAO()
+		cacheBindVBO(sdfBatch.vbo)
+		uploadBatchData(sdfBatch.vbo, &sdfBatch.vboCap, sdfBatch.verts)
+	} else {
+		cacheBindVBO(sdfBatch.vbo)
+		uploadBatchData(sdfBatch.vbo, &sdfBatch.vboCap, sdfBatch.verts)
 
-	syncAttribMask(0xFFFF) // attribs 0..15: pos..clipMax, uv, mode, texUnit, aa, clipRange, gradA, gradB
-	glVertexAttribPointer(uint32(sdfBatch.posLoc), 2, GL_FLOAT, 0, stride, unsafe.Pointer(nil))
-	glVertexAttribPointer(uint32(sdfBatch.localLoc), 2, GL_FLOAT, 0, stride, ptrOffset(8))
-	glVertexAttribPointer(uint32(sdfBatch.halfLoc), 2, GL_FLOAT, 0, stride, ptrOffset(16))
-	glVertexAttribPointer(uint32(sdfBatch.radiusLoc), 1, GL_FLOAT, 0, stride, ptrOffset(24))
-	glVertexAttribPointer(uint32(sdfBatch.styleLoc), 1, GL_FLOAT, 0, stride, ptrOffset(28))
-	glVertexAttribPointer(uint32(sdfBatch.strokeWLoc), 1, GL_FLOAT, 0, stride, ptrOffset(32))
-	glVertexAttribPointer(uint32(sdfBatch.colorLoc), 4, GL_FLOAT, 0, stride, ptrOffset(36))
-	glVertexAttribPointer(uint32(sdfBatch.clipMinLoc), 2, GL_FLOAT, 0, stride, ptrOffset(52))
-	glVertexAttribPointer(uint32(sdfBatch.clipMaxLoc), 2, GL_FLOAT, 0, stride, ptrOffset(60))
-	glVertexAttribPointer(uint32(sdfBatch.uvLoc), 2, GL_FLOAT, 0, stride, ptrOffset(68))
-	glVertexAttribPointer(uint32(sdfBatch.modeLoc), 1, GL_FLOAT, 0, stride, ptrOffset(76))
-	glVertexAttribPointer(uint32(sdfBatch.texUnitLoc), 1, GL_FLOAT, 0, stride, ptrOffset(80))
-	glVertexAttribPointer(uint32(sdfBatch.aaLoc), 1, GL_FLOAT, 0, stride, ptrOffset(84))
-	glVertexAttribPointer(uint32(sdfBatch.clipRangeLoc), 2, GL_FLOAT, 0, stride, ptrOffset(88))
-	glVertexAttribPointer(uint32(sdfBatch.gradALoc), 4, GL_FLOAT, 0, stride, ptrOffset(96))
-	glVertexAttribPointer(uint32(sdfBatch.gradBLoc), 4, GL_FLOAT, 0, stride, ptrOffset(112))
+		syncAttribMask(0xFFFF) // attribs 0..15: pos..clipMax, uv, mode, texUnit, aa, clipRange, gradA, gradB
+		glVertexAttribPointer(uint32(sdfBatch.posLoc), 2, GL_FLOAT, 0, stride, unsafe.Pointer(nil))
+		glVertexAttribPointer(uint32(sdfBatch.localLoc), 2, GL_FLOAT, 0, stride, ptrOffset(8))
+		glVertexAttribPointer(uint32(sdfBatch.halfLoc), 2, GL_FLOAT, 0, stride, ptrOffset(16))
+		glVertexAttribPointer(uint32(sdfBatch.radiusLoc), 1, GL_FLOAT, 0, stride, ptrOffset(24))
+		glVertexAttribPointer(uint32(sdfBatch.styleLoc), 1, GL_FLOAT, 0, stride, ptrOffset(28))
+		glVertexAttribPointer(uint32(sdfBatch.strokeWLoc), 1, GL_FLOAT, 0, stride, ptrOffset(32))
+		glVertexAttribPointer(uint32(sdfBatch.colorLoc), 4, GL_FLOAT, 0, stride, ptrOffset(36))
+		glVertexAttribPointer(uint32(sdfBatch.clipMinLoc), 2, GL_FLOAT, 0, stride, ptrOffset(52))
+		glVertexAttribPointer(uint32(sdfBatch.clipMaxLoc), 2, GL_FLOAT, 0, stride, ptrOffset(60))
+		glVertexAttribPointer(uint32(sdfBatch.uvLoc), 2, GL_FLOAT, 0, stride, ptrOffset(68))
+		glVertexAttribPointer(uint32(sdfBatch.modeLoc), 1, GL_FLOAT, 0, stride, ptrOffset(76))
+		glVertexAttribPointer(uint32(sdfBatch.texUnitLoc), 1, GL_FLOAT, 0, stride, ptrOffset(80))
+		glVertexAttribPointer(uint32(sdfBatch.aaLoc), 1, GL_FLOAT, 0, stride, ptrOffset(84))
+		glVertexAttribPointer(uint32(sdfBatch.clipRangeLoc), 2, GL_FLOAT, 0, stride, ptrOffset(88))
+		glVertexAttribPointer(uint32(sdfBatch.gradALoc), 4, GL_FLOAT, 0, stride, ptrOffset(96))
+		glVertexAttribPointer(uint32(sdfBatch.gradBLoc), 4, GL_FLOAT, 0, stride, ptrOffset(112))
+	}
 
 	if useGenSDF {
 		bindGeneratedSDFUniforms(0)

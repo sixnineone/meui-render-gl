@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"sync"
 	"unsafe"
 
 	"github.com/golang/freetype/truetype"
@@ -981,10 +980,12 @@ type Font struct {
 	size   float32
 	face   *truetype.Font
 	atlas  *glyphAtlas
-	// kernCache memoises (prev,cur) kern pairs in 26.6 units for this
-	// face+size; cleared never (bounded by distinct pairs in use).
-	kernMu    sync.RWMutex
+	// kernCache/idxCache memoise kern pairs and rune->index for this
+	// face+size (UI-thread only, plain maps).
 	kernCache map[[2]truetype.Index]fixed.Int26_6
+	// idxCache memoises rune -> glyph index for this face (the cmap
+	// binary search otherwise runs per rune, per frame).
+	idxCache map[rune]truetype.Index
 
 	// Synthetic style flags (mirror the atlas): bold widens each glyph
 	// ~1px, so advances and measurements grow to match.
@@ -1095,23 +1096,35 @@ func (f *Font) LineHeight() float32 {
 // kern returns the kerning adjustment for a glyph pair, memoised per
 // font (face+size). map read under RLock; the write path takes the lock
 // only on a miss. Pure cache: values are exactly face.Kern results.
-func (f *Font) kern(scale fixed.Int26_6, a, b truetype.Index) fixed.Int26_6 {
-	key := [2]truetype.Index{a, b}
-	f.kernMu.RLock()
-	if f.kernCache != nil {
-		if v, ok := f.kernCache[key]; ok {
-			f.kernMu.RUnlock()
+// glyphIndex returns face.Index(r), memoised per font. Fonts are
+// painted on the UI thread (toolkit contract), so the cache needs no
+// lock: RWMutex round-trips showed up measurably in the profile.
+func (f *Font) glyphIndex(r rune) truetype.Index {
+	if f.idxCache != nil {
+		if v, ok := f.idxCache[r]; ok {
 			return v
 		}
 	}
-	f.kernMu.RUnlock()
+	v := f.face.Index(r)
+	if f.idxCache == nil {
+		f.idxCache = make(map[rune]truetype.Index)
+	}
+	f.idxCache[r] = v
+	return v
+}
+
+func (f *Font) kern(scale fixed.Int26_6, a, b truetype.Index) fixed.Int26_6 {
+	key := [2]truetype.Index{a, b}
+	if f.kernCache != nil {
+		if v, ok := f.kernCache[key]; ok {
+			return v
+		}
+	}
 	v := f.face.Kern(scale, a, b)
-	f.kernMu.Lock()
 	if f.kernCache == nil {
 		f.kernCache = make(map[[2]truetype.Index]fixed.Int26_6)
 	}
 	f.kernCache[key] = v
-	f.kernMu.Unlock()
 	return v
 }
 
@@ -1134,7 +1147,7 @@ func (f *Font) shapeWalk(text string, startX, startY, lineH float64, fn func(r r
 		if r == 0xFE0E || r == 0xFE0F {
 			continue
 		}
-		idx := f.face.Index(r)
+		idx := f.glyphIndex(r)
 		if hasPrev {
 			dx += float64(f.kern(scale, prev, idx)) / 64.0
 		}

@@ -82,6 +82,8 @@ var (
 	glEnableVertexAttribArray  func(uint32)
 	glDisableVertexAttribArray func(uint32)
 	glGenBuffers               func(int32, unsafe.Pointer)
+	glGenVertexArrays          func(int32, unsafe.Pointer)
+	glBindVertexArray          func(uint32)
 	glGenFramebuffers          func(int32, unsafe.Pointer)
 	glGenTextures              func(int32, unsafe.Pointer)
 	glScissor                  func(int32, int32, int32, int32)
@@ -320,6 +322,8 @@ func loadGL3Functions() {
 	registerGL3(&glDisable, "glDisable")
 	registerGL3(&glEnableVertexAttribArray, "glEnableVertexAttribArray")
 	registerGL3(&glGenBuffers, "glGenBuffers")
+	registerGL3(&glGenVertexArrays, "glGenVertexArrays")
+	registerGL3(&glBindVertexArray, "glBindVertexArray")
 	registerGL3(&glGenFramebuffers, "glGenFramebuffers")
 	registerGL3(&glGenTextures, "glGenTextures")
 	registerGL3(&glBufferData, "glBufferData")
@@ -549,6 +553,12 @@ func loadGLESFromEGL() {
 	}
 	if proc := load("glGenBuffers"); proc != 0 {
 		purego.RegisterFunc(&glGenBuffers, proc)
+	}
+	if proc := load("glGenVertexArrays"); proc != 0 {
+		purego.RegisterFunc(&glGenVertexArrays, proc)
+	}
+	if proc := load("glBindVertexArray"); proc != 0 {
+		purego.RegisterFunc(&glBindVertexArray, proc)
 	}
 	if proc := load("glGenFramebuffers"); proc != 0 {
 		purego.RegisterFunc(&glGenFramebuffers, proc)
