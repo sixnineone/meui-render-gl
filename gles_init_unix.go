@@ -91,8 +91,16 @@ func doInit() error {
 		purego.RegisterLibFunc(&glUseProgram, libGLES, "glUseProgram")
 		purego.RegisterLibFunc(&glViewport, libGLES, "glViewport")
 		purego.RegisterLibFunc(&glVertexAttribPointer, libGLES, "glVertexAttribPointer")
-		purego.RegisterLibFunc(&glGenVertexArrays, libGLES, "glGenVertexArrays")
-		purego.RegisterLibFunc(&glBindVertexArray, libGLES, "glBindVertexArray")
+		// VAOs are GLES 3.x core; on a GLES2 context (old devices) the
+		// symbols may be absent from libGLESv2 — RegisterLibFunc panics
+		// on a missing symbol, so probe first and only register when
+		// present. The SDF VAO path checks for nil and falls back.
+		if sym, err := purego.Dlsym(libGLES, "glGenVertexArrays"); err == nil && sym != 0 {
+			purego.RegisterFunc(&glGenVertexArrays, sym)
+		}
+		if sym, err := purego.Dlsym(libGLES, "glBindVertexArray"); err == nil && sym != 0 {
+			purego.RegisterFunc(&glBindVertexArray, sym)
+		}
 		purego.RegisterLibFunc(&glDeleteBuffers, libGLES, "glDeleteBuffers")
 		purego.RegisterLibFunc(&glDeleteFramebuffers, libGLES, "glDeleteFramebuffers")
 		purego.RegisterLibFunc(&glDeleteProgram, libGLES, "glDeleteProgram")
