@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"github.com/golang/freetype/truetype"
+	"golang.org/x/image/math/fixed"
 
 	coregraphics "github.com/sixnineone/meui/graphics"
 	"github.com/sixnineone/meui/graphics/textshape"
@@ -979,6 +981,10 @@ type Font struct {
 	size   float32
 	face   *truetype.Font
 	atlas  *glyphAtlas
+	// kernCache memoises (prev,cur) kern pairs in 26.6 units for this
+	// face+size; cleared never (bounded by distinct pairs in use).
+	kernMu    sync.RWMutex
+	kernCache map[[2]truetype.Index]fixed.Int26_6
 
 	// Synthetic style flags (mirror the atlas): bold widens each glyph
 	// ~1px, so advances and measurements grow to match.
@@ -1073,6 +1079,29 @@ func (f *Font) LineHeight() float32 {
 // unknown glyphs skipped/fallback) and calls fn for every positioned
 // glyph. Drawing, measurement and hit-testing all consume this walk —
 // they cannot disagree.
+// kern returns the kerning adjustment for a glyph pair, memoised per
+// font (face+size). map read under RLock; the write path takes the lock
+// only on a miss. Pure cache: values are exactly face.Kern results.
+func (f *Font) kern(scale fixed.Int26_6, a, b truetype.Index) fixed.Int26_6 {
+	key := [2]truetype.Index{a, b}
+	f.kernMu.RLock()
+	if f.kernCache != nil {
+		if v, ok := f.kernCache[key]; ok {
+			f.kernMu.RUnlock()
+			return v
+		}
+	}
+	f.kernMu.RUnlock()
+	v := f.face.Kern(scale, a, b)
+	f.kernMu.Lock()
+	if f.kernCache == nil {
+		f.kernCache = make(map[[2]truetype.Index]fixed.Int26_6)
+	}
+	f.kernCache[key] = v
+	f.kernMu.Unlock()
+	return v
+}
+
 func (f *Font) shapeWalk(text string, startX, startY, lineH float64, fn func(r rune, penX, penY float64, g *atlasGlyph)) {
 	if f.face == nil {
 		return
@@ -1094,7 +1123,7 @@ func (f *Font) shapeWalk(text string, startX, startY, lineH float64, fn func(r r
 		}
 		idx := f.face.Index(r)
 		if hasPrev {
-			dx += float64(f.face.Kern(scale, prev, idx)) / 64.0
+			dx += float64(f.kern(scale, prev, idx)) / 64.0
 		}
 		g := f.atlas.getGlyph(r)
 		if g == nil {
