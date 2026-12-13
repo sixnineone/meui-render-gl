@@ -996,6 +996,8 @@ type Font struct {
 // Atlas cache keyed by face + size + style to reuse atlases across fonts.
 var atlasCache = make(map[string]*glyphAtlas)
 
+var fontCache = make(map[string]*Font)
+
 func atlasCacheKey(face *truetype.Font, size float32, fakeBold, fakeItalic bool) string {
 	return fmt.Sprintf("%p:%.1f:%t%t", face, size, fakeBold, fakeItalic)
 }
@@ -1009,6 +1011,15 @@ func NewFont(family string, size float32, face *truetype.Font) *Font {
 // (rasterized emboldening/shear for faces lacking real companions —
 // Skia-style synthesis). Styled variants get their own atlas.
 func NewFontStyled(family string, size float32, face *truetype.Font, fakeBold, fakeItalic bool) *Font {
+	if face != nil {
+		// Fast path: identical (face,size,style) already built a Font.
+		// mgFont converts on every DrawText, so without this cache each
+		// label paid a Sprintf atlas key + map + allocation per frame.
+		fk := atlasCacheKey(face, size, fakeBold, fakeItalic)
+		if cf, ok := fontCache[fk]; ok {
+			return cf
+		}
+	}
 	// A Font with no face cannot be shaped: the walk indexes f.face for every
 	// rune and the atlas rasterizes from it. A caller that passes nil (a theme
 	// whose family is not installed, an app that never loaded one) would
@@ -1028,7 +1039,7 @@ func NewFontStyled(family string, size float32, face *truetype.Font, fakeBold, f
 		}
 		atlasCache[key] = atlas
 	}
-	return &Font{
+	fnt := &Font{
 		family:     family,
 		size:       size,
 		face:       face,
@@ -1036,6 +1047,8 @@ func NewFontStyled(family string, size float32, face *truetype.Font, fakeBold, f
 		fakeBold:   fakeBold,
 		fakeItalic: fakeItalic,
 	}
+	fontCache[key] = fnt
+	return fnt
 }
 
 // SystemFont returns the default system font
