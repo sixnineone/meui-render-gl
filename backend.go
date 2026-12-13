@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
-	"sync/atomic"
 	"unsafe"
 )
 
@@ -229,7 +228,7 @@ func (d *DesktopRenderer) DrawTriangles(verts []float32, color Color) {
 		flushBatches() // strict draw-order: pending shapes/text go first
 	}
 	// color is carried per-vertex — no flush needed on color changes (O4)
-	atomic.AddInt64(&statPrimitives, 1)
+	addPrimitives(1)
 	triBatch.verts = appendWithClip(triBatch.verts, verts, 9)
 	triBatch.dirty = true
 }
@@ -378,7 +377,7 @@ func (d *DesktopRenderer) DrawTexturedQuads(verts []float32, texID uint32, color
 	if flushKey {
 		flushBatches()
 	}
-	atomic.AddInt64(&statPrimitives, 1)
+	addPrimitives(1)
 	textBatch.texID = texID
 	textBatch.verts = appendWithClip(textBatch.verts, verts, 8)
 	textBatch.quads += newQuads
