@@ -215,7 +215,7 @@ func initSDFRenderer() {
 		sdfBatch.texLocs[i] = glGetUniformLocation(sdfBatch.program, uintptr(unsafe.Pointer(&[]byte(name)[0])))
 		glUniform1i(sdfBatch.texLocs[i], int32(i))
 	}
-	if os.Getenv("MEUI_FLUSH_DEBUG") != "" {
+	if envFlushDebug.isSet() {
 		fmt.Printf("[initSDF] program=%d posLoc=%d localLoc=%d halfLoc=%d radiusLoc=%d colorLoc=%d screenSizeLoc=%d\n",
 			sdfBatch.program, sdfBatch.posLoc, sdfBatch.localLoc, sdfBatch.halfLoc, sdfBatch.radiusLoc, sdfBatch.colorLoc, sdfBatch.screenSizeLoc)
 	}
@@ -268,7 +268,7 @@ func flushSDFBatch() {
 	if !sdfBatch.dirty || len(sdfBatch.verts) == 0 {
 		return
 	}
-	if os.Getenv("MEUI_SKIP_SDF") == "1" {
+	if envSkipSDF.get() {
 		sdfBatch.verts = sdfBatch.verts[:0]
 		sdfBatch.quads = 0
 		sdfBatch.dirty = false
@@ -279,7 +279,7 @@ func flushSDFBatch() {
 	}
 	runtime.LockOSThread()
 	// MEUI_PRIM_DEBUG: dump the batch's first primitive (pos + clip).
-	if os.Getenv("MEUI_PRIM_DEBUG") == "1" && len(sdfBatch.verts) >= 17 {
+	if envPrimDebug.isSet() && len(sdfBatch.verts) >= 17 {
 		v := sdfBatch.verts
 		fmt.Printf("[prim] sdf quads=%d first=(%.1f,%.1f) color=(%.2f,%.2f,%.2f,%.2f) clip=(%.0f,%.0f)-(%.0f,%.0f)\n",
 			sdfBatch.quads, v[0], v[1], v[9], v[10], v[11], v[12], v[13], v[14], v[15], v[16])
@@ -422,7 +422,7 @@ func flushSDFBatch() {
 		glActiveTexture(0x84C0 /*GL_TEXTURE0*/)
 	}
 
-	if os.Getenv("MEUI_FLUSH_DEBUG") != "" {
+	if envFlushDebug.isSet() {
 		// GL_COLOR_WRITEMASK: whether a correct draw has any effect at all. The
 		// path-fill stencil route sets glColorMask(0,0,0,0) for its counting pass
 		// and restores it for the cover; content landing between those writes
@@ -555,12 +555,12 @@ func flushSDFBatch() {
 	glErr := glGetError()
 	runtime.UnlockOSThread()
 
-	if glErr != 0 && os.Getenv("MEUI_FLUSH_DEBUG") != "" {
+	if glErr != 0 && envFlushDebug.isSet() {
 		fmt.Printf("[SDF flush GL ERROR] %x quads=%d\n", glErr, sdfBatch.quads)
 	}
 	atomic.AddInt64(&statDrawCalls, 1)
 	atomic.AddInt64(&statFlushes, 1)
-	if os.Getenv("MEUI_FLUSH_DEBUG") != "" {
+	if envFlushDebug.isSet() {
 		fmt.Printf("[SDF flush] drew quads=%d verts=%d texs=%d\n", sdfBatch.quads, len(sdfBatch.verts)/21, sdfBatch.texCount)
 	}
 	sdfBatch.verts = sdfBatch.verts[:0]
@@ -585,7 +585,7 @@ func SDFBatchRect(x, y, w, h, radius float32, color Color, style int32, strokeW,
 	}
 	// NaN/huge guard: one bad rect rasterizes as full-screen garbage.
 	if w != w || h != h || x != x || y != y || w > 4096 || h > 4096 {
-		if os.Getenv("MEUI_FLUSH_DEBUG") != "" {
+		if envFlushDebug.isSet() {
 			fmt.Printf("[SDF BAD RECT] x=%v y=%v w=%v h=%v\n", x, y, w, h)
 		}
 		return
@@ -672,7 +672,7 @@ func SDFBatchRect(x, y, w, h, radius float32, color Color, style int32, strokeW,
 		)
 	}
 	atomic.AddInt64(&statPrimitives, 1)
-	if os.Getenv("MEUI_FLUSH_DEBUG") != "" && w < 500 {
+	if envFlushDebug.isSet() && w < 500 {
 		fmt.Printf("[SDF rect] (%.0f,%.0f %.0fx%.0f r=%.0f color=%08x) frame-quad#=%d\n", x, y, w, h, radius, color, sdfBatch.quads)
 	}
 	sdfStampBatchStart()
@@ -791,8 +791,9 @@ func SDFBatchTexturedQuads(verts []float32, texID uint32, isImage bool) {
 	}
 	c0, c1, c2, c3 := curClipQuad()
 	cr0, cr1 := sdfClipRange()
+	// One texture per call: resolve its sampler unit once, not per quad.
+	unit := sdfBatchTexUnit(texID)
 	for i := 0; i+32 <= len(verts); i += 32 {
-		unit := sdfBatchTexUnit(texID)
 		for v := 0; v < 4; v++ {
 			o := i + v*8
 			sdfBatch.verts = append(sdfBatch.verts,

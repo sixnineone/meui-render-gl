@@ -2,7 +2,6 @@ package glrender
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"sync/atomic"
@@ -120,7 +119,7 @@ func (d *DesktopRenderer) ClearWithViewport(col uint32, x, y, w, h int32) {
 	// MEUI_CLEAR_CALLER: who reaches this clear. P5el counted 1036 clears per
 	// swap while the frame loop clears once, so the caller identity decides which
 	// observation is wrong - the loop's or my instrument's.
-	if os.Getenv("MEUI_CLEAR_CALLER") != "" {
+	if envClearCaller.isSet() {
 		if _, file, line, ok := runtime.Caller(1); ok {
 			fmt.Printf("[clearcaller] %s:%d rect=(%d,%d %dx%d)\n", filepath.Base(file), line, x, y, w, h)
 		}
@@ -136,7 +135,7 @@ func (d *DesktopRenderer) ClearWithViewport(col uint32, x, y, w, h int32) {
 	// size is normal; a second clear, or one at the previous size arriving after
 	// the content draw, would erase the region below the old height - the stuck
 	// signature, with geometry, clips, viewport and swap all correct.
-	if os.Getenv("MEUI_CLEAR_TRACE") != "" {
+	if envClearTrace.isSet() {
 		fmt.Printf("[clear] rect=(%d,%d %dx%d)\n", x, y, w, h)
 	}
 	glClearColor(r, g, b, a)
@@ -203,7 +202,7 @@ func (d *DesktopRenderer) Flush() { flushSDFBatch() }
 // — which preserves submission order, so a caller does not have to flush first —
 // rather than into the legacy tri batch.
 func unifiedBatch() bool {
-	return sdfBatch.ready && os.Getenv("MEUI_SKIP_SDF") != "1" && os.Getenv("MEUI_SKIP_TRI") != "1"
+	return sdfBatch.ready && !envSkipSDF.get() && !envSkipTri.get()
 }
 
 func (d *DesktopRenderer) DrawRect(x, y, w, h float32, color Color, angle float32) {
@@ -285,7 +284,7 @@ func (d *DesktopRenderer) DrawPathFill(tris []float32, color Color, bounds Rect)
 		d.drawPathTriangles(tris)
 		return
 	}
-	if os.Getenv("MEUI_FLUSH_DEBUG") != "" && (bounds.Width > 400 || bounds.Height > 400 || bounds.X < -200 || bounds.Y < -200) {
+	if envFlushDebug.isSet() && (bounds.Width > 400 || bounds.Height > 400 || bounds.X < -200 || bounds.Y < -200) {
 		fmt.Printf("[pathfill] HUGE bounds=(%.0f,%.0f %.0fx%.0f) tris=%d color=%08x\n",
 			bounds.X, bounds.Y, bounds.Width, bounds.Height, len(tris)/9, color)
 	}
@@ -360,8 +359,8 @@ func (d *DesktopRenderer) DrawTexturedQuads(verts []float32, texID uint32, color
 	// generated text program is only the fallback when SDF is off.
 	// LCD subpixel glyphs and SDF-disabled debugging keep the old
 	// separate batch path (their per-channel blend differs).
-	if sdfBatch.ready && os.Getenv("MEUI_SKIP_SDF") != "1" && os.Getenv("MEUI_TEXT_LCD") != "1" {
-		if !isImage && os.Getenv("MEUI_SKIP_TEXT") == "1" {
+	if sdfBatch.ready && !envSkipSDF.get() && !envTextLCD.get() {
+		if !isImage && envSkipText.get() {
 			return
 		}
 		SDFBatchTexturedQuads(verts, texID, isImage)
