@@ -175,6 +175,10 @@ func InvalidateGLStateCache() {
 	cachedVBO = 0xFFFFFFFF
 	cachedIBO = 0xFFFFFFFF
 	cachedAttribs = 0
+	// The bound VAO is per-context state too: a fresh context starts
+	// on the default VAO, so the mirror must not claim ours is bound
+	// (the next cacheBindVAO would skip the real bind).
+	cachedVAO = 0xFFFFFFFF
 	// glUseProgram(0) etc. is NOT issued: the fresh context is already
 	// at defaults, matching the reset cache.
 }
