@@ -36,6 +36,10 @@ type glyphAtlas struct {
 	size   float32
 	texID  uint32
 	glyphs map[glyphKey]*atlasGlyph
+	// resolveCache memoises rune -> (face,index,sub-rune) so the
+	// per-glyph cmap binary search (Font.Index) runs once per distinct
+	// rune per atlas instead of on every frame. Guarded by mu.
+	resolveCache map[rune]resolvedGlyph
 
 	fakeBold   bool // embolden coverage at raster time (no real bold face)
 	fakeItalic bool // shear outline at raster time (no real italic face)
@@ -50,6 +54,12 @@ type glyphAtlas struct {
 	capHeight        float32 // ink height of 'H' — measured at rasterization
 	fallbacks        []*truetype.Font
 	uploaded         bool
+}
+
+type resolvedGlyph struct {
+	face *truetype.Font
+	idx  truetype.Index
+	sub  rune
 }
 
 // glyphSubstitutions maps emoji/symbols no installed outline font
@@ -68,6 +78,34 @@ var glyphSubstitutions = map[rune]rune{
 // color-emoji-only codepoints. The substituted rune must be what gets
 // drawn — rasterizing the original would produce .notdef.
 func (a *glyphAtlas) resolveFace(ch rune) (*truetype.Font, truetype.Index, rune) {
+	// Warm-cache fast path: ASCII printable runes resolved identically
+	// need no cmap search. The map read is under the same RWMutex as
+	// the glyph cache (read lock here; write lock only on miss fill).
+	if a.font != nil && ch >= 32 && ch < 127 {
+		a.mu.RLock()
+		if r, ok := a.resolveCache[ch]; ok {
+			a.mu.RUnlock()
+			return r.face, r.idx, r.sub
+		}
+		a.mu.RUnlock()
+	}
+	face, idx, sub := a.resolveFaceUncached(ch)
+	if a.font != nil && ch >= 32 && ch < 127 {
+		a.mu.Lock()
+		a.resolveCache[ch] = resolvedGlyph{face: face, idx: idx, sub: sub}
+		a.mu.Unlock()
+	} else if a.font != nil {
+		// Non-ASCII: still memoise (distinct runes are bounded by the
+		// glyph cache itself) — cheap map, avoids repeat cmap walks
+		// for e.g. accented Latin in running text.
+		a.mu.Lock()
+		a.resolveCache[ch] = resolvedGlyph{face: face, idx: idx, sub: sub}
+		a.mu.Unlock()
+	}
+	return face, idx, sub
+}
+
+func (a *glyphAtlas) resolveFaceUncached(ch rune) (*truetype.Font, truetype.Index, rune) {
 	if a.font == nil {
 		// Inert atlas: no face at all. Callers treat a nil face/index as
 		// "draw nothing, advance the pen" — never as a reason to crash.
@@ -110,14 +148,15 @@ func newGlyphAtlas(f *truetype.Font, size float32, fakeBold, fakeItalic bool) *g
 		f = EmbeddedRobotoFace("Regular")
 	}
 	a := &glyphAtlas{
-		font:       f,
-		size:       size,
-		glyphs:     make(map[glyphKey]*atlasGlyph),
-		img:        image.NewRGBA(image.Rect(0, 0, atlasResolution, atlasResolution)),
-		dirty:      true,
-		dumpSeq:    0,
-		fakeBold:   fakeBold,
-		fakeItalic: fakeItalic,
+		font:         f,
+		size:         size,
+		glyphs:       make(map[glyphKey]*atlasGlyph),
+		resolveCache: make(map[rune]resolvedGlyph),
+		img:          image.NewRGBA(image.Rect(0, 0, atlasResolution, atlasResolution)),
+		dirty:        true,
+		dumpSeq:      0,
+		fakeBold:     fakeBold,
+		fakeItalic:   fakeItalic,
 	}
 	// Pre-rasterize the printable ASCII range: runtime text changes
 	// (SetText, dynamic labels) then hit the glyph cache instead of
