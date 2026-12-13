@@ -986,6 +986,9 @@ type Font struct {
 	// idxCache memoises rune -> glyph index for this face (the cmap
 	// binary search otherwise runs per rune, per frame).
 	idxCache map[rune]truetype.Index
+	// asciiIdx is the direct-indexed rune->index cache (printable ASCII).
+	asciiIdx   [95]truetype.Index
+	asciiIdxOK [95]bool
 
 	// Synthetic style flags (mirror the atlas): bold widens each glyph
 	// ~1px, so advances and measurements grow to match.
@@ -1100,6 +1103,15 @@ func (f *Font) LineHeight() float32 {
 // painted on the UI thread (toolkit contract), so the cache needs no
 // lock: RWMutex round-trips showed up measurably in the profile.
 func (f *Font) glyphIndex(r rune) truetype.Index {
+	if r >= 32 && r < 127 {
+		if f.asciiIdxOK[r-32] {
+			return f.asciiIdx[r-32]
+		}
+		v := f.face.Index(r)
+		f.asciiIdx[r-32] = v
+		f.asciiIdxOK[r-32] = true
+		return v
+	}
 	if f.idxCache != nil {
 		if v, ok := f.idxCache[r]; ok {
 			return v
