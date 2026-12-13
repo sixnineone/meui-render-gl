@@ -91,6 +91,8 @@ func doInit() error {
 		purego.RegisterLibFunc(&glUseProgram, libGLES, "glUseProgram")
 		purego.RegisterLibFunc(&glViewport, libGLES, "glViewport")
 		purego.RegisterLibFunc(&glVertexAttribPointer, libGLES, "glVertexAttribPointer")
+		purego.RegisterLibFunc(&glGenVertexArrays, libGLES, "glGenVertexArrays")
+		purego.RegisterLibFunc(&glBindVertexArray, libGLES, "glBindVertexArray")
 		purego.RegisterLibFunc(&glDeleteBuffers, libGLES, "glDeleteBuffers")
 		purego.RegisterLibFunc(&glDeleteFramebuffers, libGLES, "glDeleteFramebuffers")
 		purego.RegisterLibFunc(&glDeleteProgram, libGLES, "glDeleteProgram")

@@ -19,6 +19,7 @@ var (
 	cachedVBO     uint32 = 0xFFFFFFFF
 	cachedAttribs uint32 // bit i = vertex attrib array i enabled
 	cachedIBO     uint32 = 0xFFFFFFFF
+	cachedVAO     uint32 = 0xFFFFFFFF
 )
 
 func cacheUseProgram(p uint32) {
@@ -33,6 +34,30 @@ func cacheBindVBO(b uint32) {
 		glBindBuffer(GL_ARRAY_BUFFER, b)
 		cachedVBO = b
 	}
+}
+
+// cacheBindVAO binds a vertex array object, deduped like the other
+// state caches. VAO 0 (the default) is bindable but never cached as a
+// hit for a real VAO id beyond the sentinel.
+func cacheBindVAO(v uint32) {
+	if glBindVertexArray == nil {
+		return
+	}
+	if cachedVAO != v {
+		glBindVertexArray(v)
+		cachedVAO = v
+	}
+}
+
+// InvalidateAttribsForVAO must be called whenever a VAO other than the
+// one the attrib cache was synced against is bound: attrib enables and
+// pointers live inside the VAO, so the process-global cachedAttribs
+// mirror is only valid for the VAO it was synced under. Callers using
+// VAOs own their attrib state inside the VAO and must NOT use
+// syncAttribMask/cacheEnableAttrib while a VAO is bound.
+func InvalidateAttribsForVAO() {
+	cachedAttribs = 0
+	cachedVBO = 0xFFFFFFFF
 }
 
 func cacheBindElemIBO(b uint32) {

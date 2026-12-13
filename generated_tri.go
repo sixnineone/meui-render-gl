@@ -57,8 +57,6 @@ func bindGeneratedTriUniforms() bool {
 	glBindBuffer(0x8A11, generatedTri.uboV)
 	glBufferData(0x8A11, int32(len(u)*4), unsafe.Pointer(&u[0]), 0x88E8)
 	glBindBufferRange(0x8A11, 1, generatedTri.uboV, 0, len(u)*4)
-	glBindBuffer(0x8A11, generatedTri.uboF)
-	glBufferData(0x8A11, int32(len(u)*4), unsafe.Pointer(&u[0]), 0x88E8)
-	glBindBufferRange(0x8A11, 3, generatedTri.uboF, 0, len(u)*4)
+	glBindBufferRange(0x8A11, 3, generatedTri.uboV, 0, len(u)*4)
 	return true
 }

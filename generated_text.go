@@ -56,9 +56,7 @@ func bindGeneratedTextUniforms() {
 	glBindBuffer(0x8A11, generatedText.uboV)
 	glBufferData(0x8A11, int32(len(u)*4), unsafe.Pointer(&u[0]), 0x88E8)
 	glBindBufferRange(0x8A11, 1, generatedText.uboV, 0, len(u)*4)
-	glBindBuffer(0x8A11, generatedText.uboF)
-	glBufferData(0x8A11, int32(len(u)*4), unsafe.Pointer(&u[0]), 0x88E8)
-	glBindBufferRange(0x8A11, 3, generatedText.uboF, 0, len(u)*4)
+	glBindBufferRange(0x8A11, 3, generatedText.uboV, 0, len(u)*4)
 	if generatedText.samplerLoc >= 0 {
 		glUniform1i(generatedText.samplerLoc, 0)
 	}
