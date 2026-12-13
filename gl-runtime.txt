@@ -10,5 +10,5 @@ go: downloading github.com/llgcode/draw2d v0.0.0-20260213073409-1c39bbefe083
     zz_generated_draw_test.go:43: renderer: GL functions not loaded: no current GL context
 --- FAIL: TestGeneratedGLSLDraws (0.22s)
 FAIL
-FAIL	github.com/sixnineone/meui-render-gl	0.263s
+FAIL	github.com/sixnineone/meui-render-gl	0.258s
 FAIL
