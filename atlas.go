@@ -40,7 +40,7 @@ type glyphAtlas struct {
 	fakeBold   bool // embolden coverage at raster time (no real bold face)
 	fakeItalic bool // shear outline at raster time (no real italic face)
 
-	mu      sync.Mutex
+	mu      sync.RWMutex
 	dirty   bool
 	dumpSeq int
 	img     *image.RGBA
@@ -147,13 +147,20 @@ func (a *glyphAtlas) getGlyphID(gid uint16) *atlasGlyph {
 }
 
 func (a *glyphAtlas) getGlyphBy(face *truetype.Font, idx truetype.Index, ch rune) *atlasGlyph {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-
 	if face == nil {
 		return nil
 	}
 	key := glyphKey{face: face, index: idx}
+	// Fast path: cache hit under a read lock. The common case (warm
+	// atlas) then never takes the write mutex during paint.
+	a.mu.RLock()
+	g, cached := a.glyphs[key]
+	a.mu.RUnlock()
+	if cached {
+		return g
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if g, ok := a.glyphs[key]; ok {
 		return g
 	}
@@ -186,7 +193,7 @@ func (a *glyphAtlas) getGlyphBy(face *truetype.Font, idx truetype.Index, ch rune
 	// closer match to Skia's autohinter (main 21.4 -> 20.8, audit7 7.6 -> 7.2), so
 	// that is the lever if visual parity is the goal rather than crispness.
 	hinting := font.HintingFull
-	if os.Getenv("MEUI_TEXT_HINTING") == "0" || hintingUnsafe(face) {
+	if textHintingOff() || hintingUnsafe(face) {
 		hinting = font.HintingNone
 	}
 	var gb truetype.GlyphBuf
@@ -263,7 +270,7 @@ func (a *glyphAtlas) getGlyphBy(face *truetype.Font, idx truetype.Index, ch rune
 	// Default (and MEUI_TEXT_LCD=0): grayscale coverage — the Skia /
 	// Chrome Linux reference path. Subpixel fringing read as blur on
 	// this display; grayscale + stem snapping matches the reference.
-	lcd := os.Getenv("MEUI_TEXT_LCD") == "1"
+	lcd := envTextLCD.get()
 	dst, w, h := rasterGlyphLCD(&gb, w, h, x0pix, y0pix, y1pix, lcd, a.fakeBold)
 
 	// Synthetic bold: dilate the coverage (max over self/left/up, per

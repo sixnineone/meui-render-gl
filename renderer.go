@@ -1011,7 +1011,7 @@ func clipEnabledUniform() float32 {
 	// leaves horizontal drawing untouched, which is the reported asymmetry.
 	// Forcing the test off decides whether the fragment clip, rather than the
 	// rasteriser or the surface, bounds a short frame.
-	if os.Getenv("MEUI_NO_CLIP") != "" {
+	if envNoClip.isSet() {
 		return 0
 	}
 	if clipDiscardEnabled {
@@ -1154,7 +1154,7 @@ func scaleAlpha(color Color) Color {
 // Called at the start of SwapWindow.
 func flushBatches() {
 	flushSDFBatch()
-	if os.Getenv("MEUI_SKIP_TRI") == "1" {
+	if envSkipTri.get() {
 		triBatch.verts = triBatch.verts[:0]
 		triBatch.dirty = false
 		return2 := true
@@ -1196,9 +1196,9 @@ func flushBatches() {
 		shapeBatch.dirty = false
 	}
 
-	if os.Getenv("MEUI_SKIP_TRI") != "1" {
+	if !envSkipTri.get() {
 		if triBatch.dirty && len(triBatch.verts) > 0 {
-			if os.Getenv("MEUI_FLUSH_DEBUG") != "" {
+			if envFlushDebug.isSet() {
 				n := len(triBatch.verts)
 				show := n
 				if show > 45 {
@@ -1237,7 +1237,7 @@ func flushBatches() {
 			}
 
 			// MEUI_PRIM_DEBUG: dump first primitive (pos + clip).
-			if os.Getenv("MEUI_PRIM_DEBUG") == "1" && len(triBatch.verts) >= 13 {
+			if envPrimDebug.isSet() && len(triBatch.verts) >= 13 {
 				v := triBatch.verts
 				fmt.Printf("[prim] tri n=%d first=(%.1f,%.1f) color=(%.2f,%.2f,%.2f,%.2f) clip=(%.0f,%.0f)-(%.0f,%.0f)\n",
 					len(v)/13, v[0], v[1], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12])
@@ -1257,8 +1257,8 @@ func flushBatches() {
 		}
 	}
 
-	if textBatch.dirty && len(textBatch.verts) > 0 && textRenderer != nil && os.Getenv("MEUI_SKIP_TEXT") != "1" {
-		if os.Getenv("MEUI_PRIM_DEBUG") == "1" {
+	if textBatch.dirty && len(textBatch.verts) > 0 && textRenderer != nil && !envSkipText.get() {
+		if envPrimDebug.isSet() {
 			v := textBatch.verts
 			fmt.Printf("[prim] text n=%d first=(%.1f,%.1f) color=(%.2f,%.2f,%.2f,%.2f) clip=(%.0f,%.0f)-(%.0f,%.0f)\n",
 				len(v)/12, v[0], v[1], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11])
@@ -1279,7 +1279,7 @@ func flushBatches() {
 		// LCD subpixel text is premultiplied PER CHANNEL, so the color
 		// factor must be ONE_MINUS_SRC_COLOR; the separate alpha spec
 		// keeps the framebuffer's opacity compositing sane.
-		lcd := os.Getenv("MEUI_TEXT_LCD") == "1"
+		lcd := envTextLCD.get()
 		if glBlendFuncSeparate != nil {
 			if lcd && !textBatch.isImage {
 				// LCD subpixel glyph masks are premultiplied per channel.
@@ -1302,7 +1302,7 @@ func flushBatches() {
 		// that is not a texture in THIS context's share group silently
 		// binds an empty (opaque-black) texture — glyph quads render as
 		// black rects. GL_TEXTURE_BINDING_2D = 0x8069.
-		if os.Getenv("MEUI_PRIM_DEBUG") == "1" {
+		if envPrimDebug.isSet() {
 			var bound int32
 			glGetIntegerv(0x8069, uintptr(unsafe.Pointer(&bound)))
 			if int32(textBatch.texID) != bound {
@@ -1325,7 +1325,7 @@ func flushBatches() {
 			if textRenderer.clipEnLoc >= 0 {
 				glUniform1f(textRenderer.clipEnLoc, clipEnabledUniform())
 			}
-			if os.Getenv("MEUI_PRIM_DEBUG") == "1" {
+			if envPrimDebug.isSet() {
 				pre := glGetError()
 				fmt.Printf("[prim] text tex=%d preErr=%x\n", textBatch.texID, pre)
 			}
@@ -1338,7 +1338,7 @@ func flushBatches() {
 		}
 
 		cacheBindElemIBO(quadIBO)
-		if os.Getenv("MEUI_FLUSH_DEBUG") != "" {
+		if envFlushDebug.isSet() {
 			fmt.Printf("[textBatch] quads=%d verts=%d ibo=%d vboCap=%d\n",
 				textBatch.quads, len(textBatch.verts), quadIBO, textBatch.vboCap)
 		}

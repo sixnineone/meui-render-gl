@@ -1,7 +1,6 @@
 package glrender
 
 import (
-	"os"
 	"runtime"
 	"unsafe"
 )
@@ -177,7 +176,7 @@ func uploadGradientAtlasPixels() {
 		0, 0x1908, GL_UNSIGNED_BYTE, unsafe.Pointer(&gradientAtlas.pix[0]))
 	gradientAtlas.dirty = false
 	gradientAtlas.ready = true
-	if os.Getenv("MEUI_GRADIENT_DEBUG") != "" {
+	if envGradientDebug.isSet() {
 		println("[gradient] uploaded atlas rows=", gradientAtlas.rows, "tex=", gradientAtlas.tex)
 	}
 }

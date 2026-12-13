@@ -84,7 +84,7 @@ func applyScissorTopDown(canvasHeight, x, y, w, h float32) {
 	// height, applied with the current one, yields (0, canvasHeight-y-h)-(..)
 	// and cuts the frame exactly at the old height - the vertical-resize fault.
 	// Full-height clips are silent so the log stays readable.
-	if os.Getenv("MEUI_SCISSOR_TRACE") != "" && int32(h) != int32(canvasHeight) {
+	if envScissorTrace.isSet() && int32(h) != int32(canvasHeight) {
 		where := "?"
 		if _, file, line, ok := runtime.Caller(1); ok {
 			where = fmt.Sprintf("%s:%d", filepath.Base(file), line)
@@ -106,7 +106,7 @@ func (c *Canvas) Save() int {
 	// that shader-discarded every later draw outside them.)
 	c.saveStack = append(c.saveStack, len(c.clipStack))
 	c.planeSaveStack = append(c.planeSaveStack, len(c.clipPlaneStack))
-	if os.Getenv("MEUI_CLIP_DEBUG") != "" {
+	if envClipDebug.isSet() {
 		clipDepth++
 		if clipDepth > 100 {
 			buf := make([]byte, 2000)
@@ -407,13 +407,13 @@ func (c *Canvas) ClipRect(r Rect) {
 	if glScissorGlobal != nil && rectRenderer.ready {
 		// Batched draws carry their clip per vertex — no flush needed.
 		applyScissorTopDown(c.height, c.currentClip.X, c.currentClip.Y, c.currentClip.Width, c.currentClip.Height)
-		if os.Getenv("MEUI_LAYOUT_DEBUG") != "" && c.renderer != nil {
+		if envLayoutDebug.isSet() && c.renderer != nil {
 			bx, by, bw, bh, test := c.renderer.ScissorState()
 			fmt.Printf("[clip] set=(%.0f,%.0f %.0fx%.0f) glBox=(%d,%d %dx%d) test=%v screenH=%.0f\n",
 				c.currentClip.X, c.currentClip.Y, c.currentClip.Width, c.currentClip.Height,
 				bx, by, bw, bh, test, rectRenderer.screenHeight)
 		}
-		if os.Getenv("MEUI_FLUSH_DEBUG") != "" {
+		if envFlushDebug.isSet() {
 			buf := make([]byte, 2000)
 			n := runtime.Stack(buf, false)
 			lines := strings.Split(string(buf[:n]), "\n")
@@ -540,7 +540,7 @@ func (c *Canvas) ClearWithViewport(col uint32, x, y, w, h int32) {
 	// caller was always canvas.go (this function), so the identity that matters is
 	// who calls THIS: the frame loop (once per frame, as the code reads) or
 	// Canvas.Clear (which anything may call).
-	if os.Getenv("MEUI_CLEAR_CALLER") != "" {
+	if envClearCaller.isSet() {
 		if _, file, line, ok := runtime.Caller(1); ok {
 			fmt.Printf("[clearcaller2] %s:%d\n", filepath.Base(file), line)
 		}
@@ -618,7 +618,7 @@ var debugTextCount int
 func (c *Canvas) DrawText(text string, x, y float32, font *Font, p *Paint) {
 	c.applyBlend(p)
 	if font == nil || font.face == nil || font.atlas == nil || p == nil || len(text) == 0 || c.renderer == nil {
-		if os.Getenv("MEUI_LAYOUT_DEBUG") != "" {
+		if envLayoutDebug.isSet() {
 			fmt.Fprintf(os.Stderr, "[drawText skip] font=%v face=%v atlas=%v p=%v len=%d renderer=%v\n",
 				font != nil, font == nil || font.face != nil, font == nil || font.atlas != nil, p != nil, len(text), c.renderer != nil)
 		}
@@ -636,7 +636,7 @@ func (c *Canvas) DrawText(text string, x, y float32, font *Font, p *Paint) {
 
 	// MEUI_BTN_DEBUG: where does the bar-button text land, and what
 	// clip will be stamped onto its quads?
-	if os.Getenv("MEUI_BTN_DEBUG") != "" && text == "New Window" {
+	if envBtnDebug.isSet() && text == "New Window" {
 		minX, minY, maxX, maxY := curClipQuad()
 		fmt.Printf("[btn-drawtext] transformed=(%.1f,%.1f) clip=(%.0f,%.0f)-(%.0f,%.0f)\n", x, y, minX, minY, maxX, maxY)
 	}
@@ -660,7 +660,7 @@ func (c *Canvas) DrawText(text string, x, y float32, font *Font, p *Paint) {
 	// drawing cannot disagree (see shapeWalk).
 	font.shapeWalk(text, float64(x), float64(y), float64(font.LineHeight()),
 		func(r rune, penX, penY float64, g *atlasGlyph) {
-			if os.Getenv("MEUI_DEBUG_TEXT") != "" && debugTextCount < 60 {
+			if envDebugText.isSet() && debugTextCount < 60 {
 				debugTextCount++
 				fmt.Printf("[glyph] %q size=%.0f atlas=%d uv=(%.4f,%.4f %.4f,%.4f) adv=%.1f pen=%.1f\n",
 					r, font.size, font.atlas.texID, g.uvX, g.uvY, g.uvW, g.uvH, g.advance, penX)
@@ -1171,7 +1171,7 @@ func (c *Canvas) DrawRect(x, y, w, h float32, p *Paint) {
 	// in Window.Paint) would offset every coordinate appended after it, by the bar
 	// or by a size-derived amount, with every value measured elsewhere still
 	// correct. The rect printed is pre-transform.
-	if os.Getenv("MEUI_CANVAS_MATRIX_TRACE") != "" {
+	if envCanvasMatrix.isSet() {
 		m := c.currentMatrix
 		fmt.Printf("[cmtx] translate=(%.0f,%.0f) rect=(%.0f,%.0f %.0fx%.0f)\n", m[2], m[5], x, y, w, h)
 		// The canvas object itself: if these read the OLD size while the window is the
@@ -1544,7 +1544,7 @@ func (c *Canvas) DrawPath(path *Path, p *Paint) {
 	// paint color — far cheaper than re-running earcut per frame.
 	key := pathCacheKey(path)
 	entry := pathCacheLookup(key)
-	if os.Getenv("MEUI_NO_PATHCACHE") != "" {
+	if envNoPathCache.isSet() {
 		entry = nil // bisect: disable cache
 	}
 	var contours []contourVertices
@@ -1613,7 +1613,7 @@ func (c *Canvas) DrawPath(path *Path, p *Paint) {
 			// NaN/garbage guard: one bad vertex rasterizes as a full-screen
 			// triangle (NaN skips the min/max bounds checks).
 			if tx != tx || ty != ty || tx > 1e6 || ty > 1e6 || tx < -1e6 || ty < -1e6 {
-				if os.Getenv("MEUI_FLUSH_DEBUG") != "" {
+				if envFlushDebug.isSet() {
 					fmt.Printf("[path NaN/garbage vertex] (%v, %v)\n", tx, ty)
 				}
 				continue
