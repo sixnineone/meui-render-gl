@@ -535,6 +535,23 @@ func (c *Canvas) Clear(col uint32) {
 	c.ClearWithViewport(col, 0, 0, int32(c.width), int32(c.height))
 }
 
+// ClearDamage clears only the given rect (top-down surface coords)
+// and clips subsequent drawing to it for this frame. The clip model
+// is left as the damage rect intersected with the surface, matching
+// what a full clear + clip would paint. Opt-in (MEUI_DAMAGE_REPAINT).
+func (c *Canvas) ClearDamage(col uint32, x, y, w, h int32) {
+	if c.renderer != nil {
+		c.renderer.ClearDamage(col, x, y, w, h)
+	}
+	// Clip model: the damage rect (widget paint already clips per
+	// widget; the surface clip bounds everything to the damage).
+	c.currentClip = Rect{X: float32(x), Y: float32(y), Width: float32(w), Height: float32(h)}
+	if glScissorGlobal != nil {
+		applyScissorTopDown(c.height, float32(x), float32(y), float32(w), float32(h))
+	}
+	clipCanvasW, clipCanvasH = c.width, c.height
+}
+
 // ClearWithViewport clears the canvas with a color and sets viewport
 func (c *Canvas) ClearWithViewport(col uint32, x, y, w, h int32) {
 	// MEUI_CLEAR_CALLER: the level above the renderer's clear. The renderer's own
