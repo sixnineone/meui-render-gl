@@ -1884,6 +1884,57 @@ func pathCacheInsert(key uint64, e *pathCacheEntry) {
 	pathCacheOrder = append(pathCacheOrder, key)
 }
 
+// quadSegments returns the subdivision count for a quadratic bezier:
+// flatness (control-to-chord distance) drives it, clamped so neither
+// tiny curves waste vertices nor huge/pathological ones explode.
+func quadSegments(p0, c, p1 Point) int {
+	d := distToLine(c, p0, p1)
+	n := int(math.Sqrt(float64(d)/0.25)) + 1 // ~0.25px tolerance
+	if n < 4 {
+		n = 4
+	}
+	if n > 64 {
+		n = 64
+	}
+	return n
+}
+
+// cubicSegments is the cubic counterpart (max of both control distances).
+func cubicSegments(p0, c1, c2, p1 Point) int {
+	d := distToLine(c1, p0, p1)
+	if d2 := distToLine(c2, p0, p1); d2 > d {
+		d = d2
+	}
+	n := int(math.Sqrt(float64(d)/0.25)) + 1
+	if n < 4 {
+		n = 4
+	}
+	if n > 96 {
+		n = 96
+	}
+	return n
+}
+
+// distToLine is the perpendicular distance from p to line ab
+// (point-to-segment-clamped distance when the projection falls outside).
+func distToLine(p, a, b Point) float32 {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	l2 := dx*dx + dy*dy
+	if l2 <= 0 {
+		return mathF32hypot(p.X-a.X, p.Y-a.Y)
+	}
+	t := ((p.X-a.X)*dx + (p.Y-a.Y)*dy) / l2
+	if t < 0 {
+		t = 0
+	}
+	if t > 1 {
+		t = 1
+	}
+	return mathF32hypot(p.X-(a.X+t*dx), p.Y-(a.Y+t*dy))
+}
+
+func mathF32hypot(x, y float32) float32 { return float32(math.Hypot(float64(x), float64(y))) }
+
 // buildContours extracts individual contours from a path, flattening
 // quadratic bezier curves into line segments, and closing each contour.
 func buildContours(path *Path) []contourVertices {
@@ -1917,11 +1968,16 @@ func buildContours(path *Path) []contourVertices {
 		case PathQuad:
 			// QuadTo stores [control, end] as two consecutive PathQuad entries.
 			// Only process when the next point is also QuadTo (we're at the control).
+			// Subdivision is ADAPTIVE (RENDER-1): segment count scales with
+			// curve magnitude so a 2000px curve is not faceted like a 20px
+			// one, capped so pathological control points cannot explode
+			// the vertex budget.
 			if i+1 < len(path.points) && path.points[i+1].Verb == PathQuad {
 				ctrlPt := pt.Pt
 				endPt := path.points[i+1].Pt
-				for s := 1; s <= 8; s++ {
-					t := float32(s) / 8.0
+				n := quadSegments(prevPt, ctrlPt, endPt)
+				for s := 1; s <= n; s++ {
+					t := float32(s) / float32(n)
 					mt := 1 - t
 					px := mt*mt*prevPt.X + 2*mt*t*ctrlPt.X + t*t*endPt.X
 					py := mt*mt*prevPt.Y + 2*mt*t*ctrlPt.Y + t*t*endPt.Y
@@ -1929,6 +1985,27 @@ func buildContours(path *Path) []contourVertices {
 				}
 				prevPt = endPt
 				i += 2 // skip control and end
+			} else {
+				i++
+			}
+		case PathCubic:
+			// CubicTo stores [ctrl1, ctrl2, end] as three consecutive
+			// PathCubic entries. Previously dropped silently (default
+			// case) — cubics vanished from both fill and stroke.
+			if i+2 < len(path.points) && path.points[i+1].Verb == PathCubic && path.points[i+2].Verb == PathCubic {
+				c1 := pt.Pt
+				c2 := path.points[i+1].Pt
+				endPt := path.points[i+2].Pt
+				n := cubicSegments(prevPt, c1, c2, endPt)
+				for s := 1; s <= n; s++ {
+					t := float32(s) / float32(n)
+					mt := 1 - t
+					px := mt*mt*mt*prevPt.X + 3*mt*mt*t*c1.X + 3*mt*t*t*c2.X + t*t*t*endPt.X
+					py := mt*mt*mt*prevPt.Y + 3*mt*mt*t*c1.Y + 3*mt*t*t*c2.Y + t*t*t*endPt.Y
+					current = append(current, Point{X: px, Y: py})
+				}
+				prevPt = endPt
+				i += 3
 			} else {
 				i++
 			}
