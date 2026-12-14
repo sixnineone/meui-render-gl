@@ -97,6 +97,8 @@ type TextRenderer struct {
 	screenSizeLoc int32
 	textureLoc    int32
 	isImageLoc    int32
+	matrixLocs    [5]int32
+	hasMatrixLoc  int32
 	ready         bool
 }
 
@@ -743,6 +745,10 @@ func initTextRenderer() {
 	tr.screenSizeLoc = glGetUniformLocationCtx(tr.program, uintptr(unsafe.Pointer(&[]byte("uScreenSize\x00")[0])))
 	tr.textureLoc = glGetUniformLocationCtx(tr.program, uintptr(unsafe.Pointer(&[]byte("uTexture\x00")[0])))
 	tr.isImageLoc = glGetUniformLocationCtx(tr.program, uintptr(unsafe.Pointer(&[]byte("uIsImage\x00")[0])))
+	for i, nm := range []string{"uColorMatrix0", "uColorMatrix1", "uColorMatrix2", "uColorMatrix3", "uColorMatrixOff"} {
+		tr.matrixLocs[i] = glGetUniformLocationCtx(tr.program, uintptr(unsafe.Pointer(&[]byte(nm + "\x00")[0])))
+	}
+	tr.hasMatrixLoc = glGetUniformLocationCtx(tr.program, uintptr(unsafe.Pointer(&[]byte("uHasMatrix\x00")[0])))
 
 	if tr.posLoc < 0 {
 		tr.posLoc = 0
@@ -866,12 +872,14 @@ var triBatch struct {
 }
 
 var textBatch struct {
-	texID   uint32
-	verts   []float32
-	quads   int
-	vboCap  int32
-	dirty   bool
-	isImage bool
+	texID     uint32
+	verts     []float32
+	quads     int
+	vboCap    int32
+	dirty     bool
+	isImage   bool
+	matrix    [20]float32
+	hasMatrix bool
 }
 
 var shapeBatch struct {
@@ -1133,6 +1141,18 @@ var currentGradient Gradient
 // primitives; the zero Gradient means solid colour.
 func SetCurrentGradient(g Gradient) { currentGradient = g }
 
+// currentColorMatrix is the pending colour filter for the next
+// textured batch (RENDER-3), set from Paint at draw entry like the
+// gradient above. Consumed by DrawTexturedQuads.
+var currentColorMatrix [20]float32
+var currentHasMatrix bool
+
+// SetCurrentColorMatrix installs the pending colour filter.
+func SetCurrentColorMatrix(m [20]float32, on bool) {
+	currentColorMatrix = m
+	currentHasMatrix = on
+}
+
 // CurrentGradient returns the published gradient.
 func CurrentGradient() Gradient { return currentGradient }
 
@@ -1335,6 +1355,20 @@ func flushBatches() {
 				isImage = 1
 			}
 			glUniform1i(textRenderer.isImageLoc, int32(isImage))
+			if textRenderer.hasMatrixLoc >= 0 {
+				glUniform1f(textRenderer.hasMatrixLoc, boolF32(textBatch.hasMatrix))
+			}
+			if textBatch.hasMatrix {
+				m := textBatch.matrix
+				for row := 0; row < 4; row++ {
+					if textRenderer.matrixLocs[row] >= 0 {
+						glUniform4f(textRenderer.matrixLocs[row], m[row*4], m[row*4+1], m[row*4+2], m[row*4+3])
+					}
+				}
+				if textRenderer.matrixLocs[4] >= 0 {
+					glUniform4f(textRenderer.matrixLocs[4], m[4], m[9], m[14], m[19])
+				}
+			}
 		}
 
 		cacheBindElemIBO(quadIBO)

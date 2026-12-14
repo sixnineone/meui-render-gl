@@ -133,7 +133,12 @@ type sdfBatchData struct {
 	// clipPlanes is this batch's uniform table of clip half-planes (3 floats
 	// each); clipReg* records which generation of the current clip is already
 	// in it, so a set is registered once no matter how many primitives use it.
-	clipPlanes   []float32
+	clipPlanes []float32
+	// Colour filter (RENDER-3): per-batch matrix; a change flushes.
+	matrix       [20]float32
+	hasMatrix    bool
+	matrixLocs   [5]int32
+	hasMatrixLoc int32
 	clipRegGen   int
 	clipRegBase  int
 	clipRegCount int
@@ -143,6 +148,13 @@ type sdfBatchData struct {
 }
 
 var sdfBatch sdfBatchData
+
+func boolF32(b bool) float32 {
+	if b {
+		return 1
+	}
+	return 0
+}
 
 func initSDFRenderer() {
 	if glCreateShader == nil || glCreateProgram == nil {
@@ -229,6 +241,10 @@ func initSDFRenderer() {
 		name := fmt.Sprintf("uClipPlane[%d]\x00", i)
 		sdfBatch.clipPlaneLocs[i] = glGetUniformLocation(sdfBatch.program, uintptr(unsafe.Pointer(&[]byte(name)[0])))
 	}
+	for i, nm := range []string{"uColorMatrix0", "uColorMatrix1", "uColorMatrix2", "uColorMatrix3", "uColorMatrixOff"} {
+		sdfBatch.matrixLocs[i] = glGetUniformLocation(sdfBatch.program, uintptr(unsafe.Pointer(&[]byte(nm + "\x00")[0])))
+	}
+	sdfBatch.hasMatrixLoc = glGetUniformLocation(sdfBatch.program, uintptr(unsafe.Pointer(&[]byte("uHasMatrix\x00")[0])))
 	// Sampler units are fixed for the program's lifetime: uTexN ↔ unit N.
 	cacheUseProgram(sdfBatch.program)
 	for i := 0; i < sdfMaxTextures; i++ {
@@ -478,6 +494,20 @@ func flushSDFBatch() {
 				d = 1
 			}
 			glUniform3f(sdfBatch.clipPlaneLocs[i], nx, ny, d)
+		}
+		if sdfBatch.hasMatrixLoc >= 0 {
+			glUniform1f(sdfBatch.hasMatrixLoc, boolF32(sdfBatch.hasMatrix))
+		}
+		if sdfBatch.hasMatrix {
+			m := sdfBatch.matrix
+			for row := 0; row < 4; row++ {
+				if sdfBatch.matrixLocs[row] >= 0 {
+					glUniform4f(sdfBatch.matrixLocs[row], m[row*4], m[row*4+1], m[row*4+2], m[row*4+3])
+				}
+			}
+			if sdfBatch.matrixLocs[4] >= 0 {
+				glUniform4f(sdfBatch.matrixLocs[4], m[4], m[9], m[14], m[19])
+			}
 		}
 	}
 
@@ -850,6 +880,18 @@ func SDFBatchTriangles(verts []float32) {
 // premultiplied color, and the SDF shape path premultiplies in the
 // fragment shader, so one batch can interleave shapes, text and images
 // in exact draw order with a single draw call.
+// SDFBatchTexturedQuadsM is SDFBatchTexturedQuads with a colour
+// filter: a matrix change flushes the current batch (the matrix is
+// a per-batch uniform, like the clip-plane table).
+func SDFBatchTexturedQuadsM(verts []float32, texID uint32, isImage bool, matrix [20]float32, hasMatrix bool) {
+	if hasMatrix != sdfBatch.hasMatrix || (hasMatrix && matrix != sdfBatch.matrix) {
+		flushSDFBatch()
+		sdfBatch.matrix = matrix
+		sdfBatch.hasMatrix = hasMatrix
+	}
+	SDFBatchTexturedQuads(verts, texID, isImage)
+}
+
 func SDFBatchTexturedQuads(verts []float32, texID uint32, isImage bool) {
 	if !sdfBatch.ready || len(verts) == 0 {
 		return

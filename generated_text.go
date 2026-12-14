@@ -52,7 +52,17 @@ func initGeneratedText() {
 }
 
 func bindGeneratedTextUniforms() {
-	u := []float32{screenWidth, screenHeight, float32(clipEnabledUniform()), 0}
+	u := make([]float32, 24)
+	u[0], u[1] = screenWidth, screenHeight
+	u[2] = float32(clipEnabledUniform())
+	u[3] = boolF32(textBatch.hasMatrix)
+	if textBatch.hasMatrix {
+		m := textBatch.matrix
+		for row := 0; row < 4; row++ {
+			copy(u[4+row*4:4+row*4+4], m[row*4:row*4+4])
+		}
+		u[20], u[21], u[22], u[23] = m[4], m[9], m[14], m[19]
+	}
 	glBindBuffer(0x8A11, generatedText.uboV)
 	glBufferData(0x8A11, int32(len(u)*4), unsafe.Pointer(&u[0]), 0x88E8)
 	glBindBufferRange(0x8A11, 1, generatedText.uboV, 0, len(u)*4)

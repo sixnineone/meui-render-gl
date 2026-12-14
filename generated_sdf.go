@@ -54,7 +54,7 @@ func initGeneratedSDF() {
 	generatedSDF = st
 }
 
-var sdfUBOScratch [100]float32
+var sdfUBOScratch [120]float32
 
 func bindGeneratedSDFUniforms(clipEnabled float32) {
 	u := sdfUBOScratch[:]
@@ -63,6 +63,16 @@ func bindGeneratedSDFUniforms(clipEnabled float32) {
 	}
 	u[0], u[1] = screenWidth, screenHeight
 	u[2] = clipEnabled
+	u[3] = boolF32(sdfBatch.hasMatrix)
+	if sdfBatch.hasMatrix {
+		m := sdfBatch.matrix
+		// colorMatrix[5] rows at offset 100: rows are the 4 coeff rows
+		// (each vec4 = m[row*4 .. +3]) then the offset row.
+		for row := 0; row < 4; row++ {
+			copy(u[100+row*4:100+row*4+4], m[row*4:row*4+4])
+		}
+		u[116], u[117], u[118], u[119] = m[4], m[9], m[14], m[19]
+	}
 	for i := 0; i < sdfMaxClipPlanes; i++ {
 		base := 4 + i*4
 		if i*3+2 < len(sdfBatch.clipPlanes) {
