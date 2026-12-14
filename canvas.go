@@ -584,6 +584,9 @@ func (c *Canvas) ClearWithViewport(col uint32, x, y, w, h int32) {
 // blend mode actually affects drawing. The renderer flushes pending batches
 // when the mode changes, so a mode change is a batch boundary.
 func (c *Canvas) applyBlend(p *Paint) {
+	if p != nil {
+		SetCurrentColorMatrix(p.colorMatrix, p.hasMatrix)
+	}
 	if c.renderer != nil && p != nil {
 		c.renderer.SetBlendMode(p.blendMode)
 	}
@@ -827,6 +830,10 @@ type Paint struct {
 	globalAlpha float32
 	blendMode   BlendMode
 	gradient    Gradient
+	// Colour filter (RENDER-3): 4x5 matrix applied in the text/image
+	// fragment shader (straight-alpha space). hasMatrix false = none.
+	colorMatrix [20]float32
+	hasMatrix   bool
 }
 
 // NewPaint creates a new Paint
@@ -982,6 +989,23 @@ func (p *Paint) GlobalAlpha() float32 {
 }
 
 // SetBlendMode sets the blend mode
+// SetColorMatrix installs a 4x5 colour filter (RENDER-3).
+func (p *Paint) SetColorMatrix(m [20]float32) {
+	p.colorMatrix = m
+	p.hasMatrix = true
+}
+
+// HasColorMatrix reports whether a colour filter is installed.
+func (p *Paint) HasColorMatrix() bool { return p != nil && p.hasMatrix }
+
+// ColorMatrix returns the installed filter (zeros when none).
+func (p *Paint) ColorMatrix() [20]float32 {
+	if p == nil {
+		return [20]float32{}
+	}
+	return p.colorMatrix
+}
+
 func (p *Paint) SetBlendMode(mode BlendMode) {
 	p.blendMode = mode
 }

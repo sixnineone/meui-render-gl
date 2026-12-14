@@ -392,7 +392,7 @@ func (d *DesktopRenderer) DrawTexturedQuads(verts []float32, texID uint32, color
 		if !isImage && envSkipText.get() {
 			return
 		}
-		SDFBatchTexturedQuads(verts, texID, isImage)
+		SDFBatchTexturedQuadsM(verts, texID, isImage, currentColorMatrix, currentHasMatrix)
 		return
 	}
 	flushSDFBatch() // strict draw-order
@@ -403,12 +403,15 @@ func (d *DesktopRenderer) DrawTexturedQuads(verts []float32, texID uint32, color
 	if textBatch.quads+newQuads > int(quadIBOMaxQuads) {
 		flushBatches() // index buffer full — start a fresh batch
 	}
-	flushKey := !textBatch.dirty || textBatch.texID != texID || textBatch.isImage != isImage
+	flushKey := !textBatch.dirty || textBatch.texID != texID || textBatch.isImage != isImage ||
+		textBatch.hasMatrix != currentHasMatrix || (currentHasMatrix && textBatch.matrix != currentColorMatrix)
 	if flushKey {
 		flushBatches()
 	}
 	addPrimitives(1)
 	textBatch.texID = texID
+	textBatch.matrix = currentColorMatrix
+	textBatch.hasMatrix = currentHasMatrix
 	textBatch.verts = appendWithClip(textBatch.verts, verts, 8)
 	textBatch.quads += newQuads
 	textBatch.dirty = true

@@ -1,6 +1,15 @@
 #version 120
 uniform sampler2D uTexture;
 uniform int uIsImage;
+// Colour filter (RENDER-3): 4x5 matrix in straight-alpha space.
+// Rows: R,G,B,A coefficient rows + offset column packed into the
+// translation components (index 4, 9, 14, 19 in core layout).
+uniform float uHasMatrix;
+uniform vec4 uColorMatrix0;
+uniform vec4 uColorMatrix1;
+uniform vec4 uColorMatrix2;
+uniform vec4 uColorMatrix3;
+uniform vec4 uColorMatrixOff;
 varying vec2 vUv;
 varying vec4 vColor;
 varying vec2 vClipMin;
@@ -26,6 +35,19 @@ void main() {
     gl_FragColor = vec4(vColor.rgb * m * vColor.a, a);
   } else {
     // Image textures are premultiplied; scaling by vColor keeps them so.
-    gl_FragColor = t * vColor;
+    vec4 col = t * vColor;
+    if (uHasMatrix > 0.5) {
+      // Colour filter in straight space, then re-premultiply.
+      float aInv = col.a > 0.001 ? 1.0 / col.a : 0.0;
+      vec4 straight = vec4(col.rgb * aInv, col.a);
+      vec4 f = vec4(
+        dot(uColorMatrix0, straight) + uColorMatrixOff.x,
+        dot(uColorMatrix1, straight) + uColorMatrixOff.y,
+        dot(uColorMatrix2, straight) + uColorMatrixOff.z,
+        dot(uColorMatrix3, straight) + uColorMatrixOff.w);
+      f = clamp(f, 0.0, 1.0);
+      col = vec4(f.rgb * f.a, f.a);
+    }
+    gl_FragColor = col;
   }
 }

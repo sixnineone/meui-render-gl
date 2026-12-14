@@ -16,6 +16,15 @@ varying vec4 vGradA;   // (kind, anchor x/y, radius or start angle)
 varying vec2 vFragPos; // fragment position for clipping, from aPos/uScreenSize (GL window space)
 varying vec4 vGradB;   // (linear end x/y, LUT row v, unused)
 uniform float uClipEnabled;
+// Colour filter (RENDER-3): 4x5 matrix in straight-alpha space,
+// applied to image (mode 2) samples. Rows are vec4 coefficient rows;
+// offsets packed in uColorMatrixOff (rgba offsets).
+uniform float uHasMatrix;
+uniform vec4 uColorMatrix0;
+uniform vec4 uColorMatrix1;
+uniform vec4 uColorMatrix2;
+uniform vec4 uColorMatrix3;
+uniform vec4 uColorMatrixOff;
 // Convex path clip: up to sdfMaxClipPlanes half-planes, intersected. A pixel
 // survives only if it is on the kept side of every plane in its range.
 #define MAX_CLIP_PLANES 24
@@ -155,7 +164,18 @@ void main() {
     if (vMode < 2.5) {
       vec4 t = sampleUnit(vTexUnit, vUv);
       // Image textures are premultiplied; scaling by vColor keeps them so.
-      gl_FragColor = t * vColor;
+      vec4 col = t * vColor;
+      if (uHasMatrix > 0.5) {
+        float aInv = col.a > 0.001 ? 1.0 / col.a : 0.0;
+        vec4 straight = vec4(col.rgb * aInv, col.a);
+        vec4 f = vec4(
+          clamp(dot(uColorMatrix0, straight) + uColorMatrixOff.x, 0.0, 1.0),
+          clamp(dot(uColorMatrix1, straight) + uColorMatrixOff.y, 0.0, 1.0),
+          clamp(dot(uColorMatrix2, straight) + uColorMatrixOff.z, 0.0, 1.0),
+          clamp(dot(uColorMatrix3, straight) + uColorMatrixOff.w, 0.0, 1.0));
+        col = vec4(f.rgb * f.a, f.a);
+      }
+      gl_FragColor = col;
       return;
     }
     // Barycentric triangle (mode 3): pixel-distance AA on barycentric
