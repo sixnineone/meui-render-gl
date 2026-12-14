@@ -1184,6 +1184,8 @@ func flushBatches() {
 	if shapeRenderer != nil && shapeRenderer.ready && shapeBatch.dirty && len(shapeBatch.verts) > 0 {
 		runtime.LockOSThread()
 		glDisable(GL_SCISSOR_TEST) // clip is per-vertex
+		cacheBindVAO(0)
+		InvalidateAttribsForVAO()
 		cacheUseProgram(shapeRenderer.program)
 
 		stride := int32(64) // 16 floats: center2 local2 half2 angle1 color4 shapeType1 clipMin2 clipMax2
@@ -1227,6 +1229,8 @@ func flushBatches() {
 				fmt.Printf("[triBatch] verts=%d first=%v\n", n, triBatch.verts[:show])
 			}
 			runtime.LockOSThread()
+			cacheBindVAO(0)
+			InvalidateAttribsForVAO()
 			// Scissor is global state; batched prims carry their clip per
 			// vertex, so disable it to keep stale scissor rects from
 			// clobbering prims submitted under an earlier clip.
@@ -1285,6 +1289,8 @@ func flushBatches() {
 		}
 		runtime.LockOSThread()
 		glDisable(GL_SCISSOR_TEST) // clip is per-vertex
+		cacheBindVAO(0)
+		InvalidateAttribsForVAO()
 		useGenText := generatedText.ready && !textBatch.isImage
 		if useGenText {
 			cacheUseProgram(generatedText.program)

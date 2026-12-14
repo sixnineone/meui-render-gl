@@ -268,6 +268,13 @@ func (d *DesktopRenderer) DrawTriangles(verts []float32, color Color) {
 // draw through the same triangle program.
 func (d *DesktopRenderer) drawPathTriangles(tris []float32) {
 	flushBatches()
+	// The tri attrib pointers below must not land in the SDF VAO
+	// (flushBatches leaves it bound): writing stride-52 tri pointers
+	// into VAO slots 0..4 corrupts every later SDF flush in the frame
+	// (garbage/invisible draws after the first path fill — the
+	// password eye-icon wedge). Bind the default VAO first.
+	cacheBindVAO(0)
+	InvalidateAttribsForVAO()
 	cacheUseProgram(rectRenderer.triProgram)
 	stride := int32(52)
 	expanded := appendWithClip(nil, tris, 9)
@@ -320,6 +327,10 @@ func (d *DesktopRenderer) DrawPathFill(tris []float32, color Color, bounds Rect)
 	// Preserve draw order against previously batched geometry.
 	flushBatches()
 
+	// Same VAO hazard as drawPathTriangles: the tri attrib pointers
+	// below must not land in the bound SDF VAO.
+	cacheBindVAO(0)
+	InvalidateAttribsForVAO()
 	cacheUseProgram(rectRenderer.triProgram)
 	// Path verts are 9-float (pos2 bary3 color4); the tri pipeline is
 	// 13-float (adds per-vertex clip). Expand with a wide-open clip —
