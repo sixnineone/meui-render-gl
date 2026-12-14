@@ -3,6 +3,7 @@
 package glrender
 
 import (
+	"runtime"
 	"testing"
 	"unsafe"
 )
@@ -96,6 +97,8 @@ func (s rendererStateSnapshot) diff(o rendererStateSnapshot) []string {
 // Both checks share ONE window on purpose. A second SDL window in one process is a
 // known GL-re-init hazard (AGENTS.md), so this is one test, not two.
 func TestOffscreenPassSeparatesItsState(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	win := InitWindow(320, 240)
 	if win == nil {
 		t.Skip("no SDL3 window; cannot exercise a real offscreen pass")

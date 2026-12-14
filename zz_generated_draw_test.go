@@ -2,6 +2,7 @@ package glrender
 
 import (
 	"os"
+	"runtime"
 	"testing"
 	"unsafe"
 
@@ -24,10 +25,41 @@ func resetRendererForTest() {
 	sdfBatch.ready = false
 }
 
+// requireWorkingGLBinds skips the test when GL binding calls silently
+// no-op (observed under Xvfb/llvmpipe test harness: glBindVertexArray
+// etc. registered but binds don't take effect, draws then segfault
+// the driver). Production paths register procs via the SDL loader on
+// the window's own thread and are unaffected; this only guards the
+// test environment. MEUI_GL_REQUIRE=1 turns the skip into a failure.
+func requireWorkingGLBinds(t *testing.T) {
+	t.Helper()
+	if glGenVertexArrays == nil || glBindVertexArray == nil {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("VAO procs unregistered")
+		}
+		t.Skip("VAO procs unregistered in test env")
+	}
+	var vao uint32
+	glGenVertexArrays(1, unsafe.Pointer(&vao))
+	glBindVertexArray(vao)
+	var bound int32
+	glGetIntegerv(0x8074, uintptr(unsafe.Pointer(&bound)))
+	glBindVertexArray(0)
+	// (test leaks the probe VAO; one name per run is harmless)
+	if bound != int32(vao) {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("VAO bind did not take (bound=%d want=%d)", bound, vao)
+		}
+		t.Skipf("GL binds do not take effect in this test env (bound=%d want=%d); skipping draw tests", bound, vao)
+	}
+}
+
 func TestGeneratedGLSLDraws(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	resetRendererForTest()
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
@@ -44,6 +76,7 @@ func TestGeneratedGLSLDraws(t *testing.T) {
 		}
 		t.Skipf("renderer: %v", err)
 	}
+	requireWorkingGLBinds(t)
 	SetScreenSize(160, 120)
 
 	prog, err := CompileGeneratedGLSL("rect.vert.glsl", "rect.frag.glsl")
@@ -116,6 +149,8 @@ func TestDrawColorUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	resetRendererForTest()
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
@@ -132,6 +167,7 @@ func TestDrawColorUsesGeneratedGLSL(t *testing.T) {
 		}
 		t.Skipf("renderer: %v", err)
 	}
+	requireWorkingGLBinds(t)
 	SetScreenSize(160, 120)
 	t.Logf("GL=%q screen=%vx%v", goStringGL(glGetString(0x1F02)), screenWidth, screenHeight)
 	if !generatedRect.ready {
@@ -158,6 +194,8 @@ func TestDrawTrianglesUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	resetRendererForTest()
 	t.Setenv("MEUI_SKIP_SDF", "1")
 	t.Setenv("MEUI_NO_CLIP", "1")
@@ -176,6 +214,7 @@ func TestDrawTrianglesUsesGeneratedGLSL(t *testing.T) {
 		}
 		t.Skipf("renderer: %v", err)
 	}
+	requireWorkingGLBinds(t)
 	SetScreenSize(160, 120)
 	if !generatedTri.ready {
 		t.Skip("generated tri not enabled")
@@ -202,6 +241,8 @@ func TestDrawGlyphsUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	resetRendererForTest()
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
@@ -218,6 +259,7 @@ func TestDrawGlyphsUsesGeneratedGLSL(t *testing.T) {
 		}
 		t.Skipf("renderer: %v", err)
 	}
+	requireWorkingGLBinds(t)
 	SetScreenSize(160, 120)
 	if !generatedText.ready {
 		t.Skip("generated text not enabled")
@@ -255,6 +297,8 @@ func TestSDFUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	resetRendererForTest()
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
@@ -271,6 +315,7 @@ func TestSDFUsesGeneratedGLSL(t *testing.T) {
 		}
 		t.Skipf("renderer: %v", err)
 	}
+	requireWorkingGLBinds(t)
 	SetScreenSize(160, 120)
 	if !generatedSDF.ready {
 		t.Skip("generated sdf not enabled")
@@ -291,6 +336,8 @@ func TestSDFImageUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	resetRendererForTest()
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
@@ -307,6 +354,7 @@ func TestSDFImageUsesGeneratedGLSL(t *testing.T) {
 		}
 		t.Skipf("renderer: %v", err)
 	}
+	requireWorkingGLBinds(t)
 	SetScreenSize(160, 120)
 	if !generatedSDF.ready {
 		t.Skip("generated sdf not enabled")
