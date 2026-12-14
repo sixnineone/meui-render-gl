@@ -2,6 +2,7 @@ package glrender_test
 
 import (
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/sixnineone/meui-render-gl"
@@ -12,6 +13,8 @@ func TestGeneratedGLSLCompiles(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	sdl.SetGLContextVersion(3, 3, sdl.GLProfileCompatibility)
 	defer sdl.SetGLContextVersion(2, 1, 0)
 	if sdl.InitWindow(160, 120) == nil {
