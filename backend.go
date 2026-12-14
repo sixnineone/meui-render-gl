@@ -19,6 +19,11 @@ type Renderer interface {
 
 	// Surface state
 	ClearWithViewport(col uint32, x, y, w, h int32)
+	// ClearDamage clears only the given top-down rect (scissored),
+	// leaving the rest of the retained surface intact. Callers opt in
+	// explicitly (MEUI_DAMAGE_REPAINT): framebuffer retention across
+	// swap is a backend property, verified per-driver.
+	ClearDamage(col uint32, x, y, w, h int32)
 	SetViewport(x, y, w, h int32)
 	// ScissorState reports the GL scissor box and whether the test is on.
 	ScissorState() (x, y, w, h int32, test bool)
@@ -141,6 +146,31 @@ func (d *DesktopRenderer) ClearWithViewport(col uint32, x, y, w, h int32) {
 	setViewport(x, y, w, h)
 	glDisable(GL_SCISSOR_TEST)
 	glClear(0x00004000 | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT) // color + depth + stencil
+}
+
+// ClearDamage clears only rect (x,y,w,h in top-down surface coords)
+// with a scissored clear, leaving the rest of the retained surface
+// untouched. The viewport is the full surface (callers pass it as
+// w/h of ClearWithViewport semantics via ScreenSize); scissor Y is
+// flipped to GL bottom-left origin. Scissor is reset to full-surface
+// afterwards. Opt-in only: retention across swap is per-driver.
+func (d *DesktopRenderer) ClearDamage(col uint32, x, y, w, h int32) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	for glGetError() != 0 {
+	}
+	r := float32((col>>16)&0xFF) / 255
+	g := float32((col>>8)&0xFF) / 255
+	b := float32(col&0xFF) / 255
+	a := float32((col>>24)&0xFF) / 255
+	glClearColor(r, g, b, a)
+	sw, sh := d.ScreenSize()
+	setViewport(0, 0, int32(sw), int32(sh))
+	setScissorTracked(x, int32(sh)-y-h, w, h)
+	glClear(0x00004000 | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)
+	// Restore full-surface scissor for subsequent drawing.
+	setScissorTracked(0, 0, int32(sw), int32(sh))
 }
 
 func (d *DesktopRenderer) SetViewport(x, y, w, h int32) { setViewport(x, y, w, h) }
