@@ -66,6 +66,14 @@ var (
 	envTextHinting0  = envSet{name: "MEUI_TEXT_HINTING"}
 	envGradientDebug = envSet{name: "MEUI_GRADIENT_DEBUG"}
 	envClearCaller   = envSet{name: "MEUI_CLEAR_CALLER"}
+	envPeek          = envSet{name: "MEUI_PEEK"}
+	envQuadsTrace    = envSet{name: "MEUI_QUADS_TRACE"}
+	envBatchCheck    = envSet{name: "MEUI_BATCH_CHECK"}
+	envBatchTrace    = envSet{name: "MEUI_BATCH_TRACE"}
+	envBodyDebug     = envSet{name: "MEUI_BODY_DEBUG"}
+	envVertexDump    = envSet{name: "MEUI_VERTEX_DUMP"}
+	envVBOBody       = envSet{name: "MEUI_VBO_BODY"}
+	envFrameStats    = envFlag{name: "MEUI_FRAME_STATS"}
 	envClearTrace    = envSet{name: "MEUI_CLEAR_TRACE"}
 )
 
