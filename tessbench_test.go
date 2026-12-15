@@ -41,6 +41,23 @@ func TestTessellationCliffMeasurement(t *testing.T) {
 		t.Logf("earcut n=%5d tris=%6d  %v/op (%.1fµs/100pts)", n, tris, per, float64(per.Microseconds())/float64(n)*100)
 	}
 
+	// Convex fast path (fan) vs earcut on the same convex ring:
+	// triangulateContour selects the fan, so measure both directly.
+	for _, n := range []int{256, 4096, 16384} {
+		var ring []Point
+		for i := 0; i < n; i++ {
+			a := float64(i) * 2 * math.Pi / float64(n)
+			ring = append(ring, Point{X: float32(400 + 200*math.Cos(a)), Y: float32(400 + 200*math.Sin(a))})
+		}
+		const iters = 3
+		start := time.Now()
+		for it := 0; it < iters; it++ {
+			_ = triangulateContour(ring)
+		}
+		per := time.Since(start) / time.Duration(iters)
+		t.Logf("triangulate convex n=%5d  %v/op (fan fast path)", n, per)
+	}
+
 	// Cubic-heavy path through buildContours (flattening cost).
 	for _, segs := range []int{16, 128, 1024, 8192} {
 		p := &Path{}

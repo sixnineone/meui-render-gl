@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"unsafe"
 
@@ -1674,7 +1675,7 @@ func (c *Canvas) DrawPath(path *Path, p *Paint) {
 			if len(ct.points) < 3 {
 				continue
 			}
-			for _, tri := range earcut(ct.points) {
+			for _, tri := range triangulateContour(ct.points) {
 				for _, pt := range tri {
 					localTris = append(localTris, pt.X, pt.Y, 1, 0, 0)
 					if !boundsSet {
@@ -2067,6 +2068,177 @@ func pointInTriangle(p, a, b, c Point) bool {
 	hasNeg := d1 < -0.001 || d2 < -0.001 || d3 < -0.001
 	hasPos := d1 > 0.001 || d2 > 0.001 || d3 > 0.001
 	return !(hasNeg && hasPos)
+}
+
+// triangulateContour picks the O(n) fan for convex contours (the
+// common UI case: badges, blobs, simple shapes) and earcut otherwise.
+// The fan is exact for convex polygons in both the stencil fill and
+// the direct-triangle fallback, so the choice is invisible in output.
+func triangulateContour(pts []Point) [][3]Point {
+	if isConvexContour(pts) {
+		return fanTriangulate(pts)
+	}
+	return earcut(pts)
+}
+
+// isConvexContour reports whether pts (a simple polygon in traversal
+// order) is convex. Local turn-sign tests are unreliable on dense
+// float32 contours (turn sines at float32 noise level), so this uses
+// hull containment instead: every contour point must lie on the
+// convex hull boundary (in traversal order) and the contour's signed
+// area must equal the hull's. O(n log n) (sort-dominated), still far
+// cheaper than ear clipping at large n.
+func isConvexContour(pts []Point) bool {
+	n := len(pts)
+	// Drop a duplicated closing point (buildContours appends it).
+	for n > 1 && pts[n-1] == pts[0] {
+		n--
+	}
+	if n < 3 {
+		return false
+	}
+	pts = pts[:n]
+	hull := convexHullSorted(pts)
+	if len(hull) < 3 {
+		return false
+	}
+	// Signed areas: contour vs hull must match (kills dents whose
+	// vertices touch the hull boundary but cut area out of it).
+	if math.Abs(float64(polygonSignedArea(pts)-polygonSignedArea(hull))) > 1e-3*math.Max(1, math.Abs(float64(polygonSignedArea(hull)))) {
+		return false
+	}
+	// Walk contour and hull in the same rotational direction:
+	// normalise hull orientation to the contour's (hull[0] stays first).
+	if (polygonSignedArea(hull) > 0) != (polygonSignedArea(pts) > 0) {
+		for i, j := 1, len(hull)-1; i < j; i, j = i+1, j-1 {
+			hull[i], hull[j] = hull[j], hull[i]
+		}
+	}
+	h := len(hull)
+	hullAt := func(i int) Point { return hull[i%h] }
+	// Find contour[0] on the hull walk: it must be a hull vertex or on
+	// a hull edge; start k at that edge.
+	k := 0
+	for {
+		a, b := hullAt(k), hullAt(k+1)
+		if pts[0] == a || pts[0] == b || pointOnSegment(pts[0], a, b) {
+			break
+		}
+		k++
+		if k >= h {
+			return false
+		}
+	}
+	// Walk contour and hull in lockstep: each contour point must be
+	// the current hull vertex, the next hull vertex, or collinear on
+	// the current hull edge. Total hull advances are bounded by h
+	// plus the contour length, so a bad input cannot spin.
+	advances := 0
+	for i := 0; i < n; i++ {
+		p := pts[i]
+		for {
+			a, b := hullAt(k), hullAt(k+1)
+			if p == b {
+				k++
+				advances++
+				break
+			}
+			if p == a {
+				break
+			}
+			if pointOnSegment(p, a, b) {
+				break
+			}
+			k++
+			advances++
+			if advances > h+n {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// pointOnSegment reports whether p lies on segment ab (within a
+// small distance tolerance scaled by the segment length).
+func pointOnSegment(p, a, b Point) bool {
+	abx, aby := float64(b.X-a.X), float64(b.Y-a.Y)
+	apx, apy := float64(p.X-a.X), float64(p.Y-a.Y)
+	l2 := abx*abx + aby*aby
+	if l2 == 0 {
+		return p == a
+	}
+	cross := abx*apy - aby*apx
+	// distance = |cross| / |ab| must be tiny.
+	if math.Abs(cross) > 1e-3*math.Sqrt(l2) {
+		return false
+	}
+	dot := apx*abx + apy*aby
+	return dot >= -1e-3 && dot <= l2+1e-3
+}
+
+// convexHullSorted is Andrew's monotone chain with an O(n log n) sort
+// (the clippath hull uses insertion sort, fine for clip contours but
+// quadratic at tessellation sizes). Returns hull points CCW without
+// duplicating the first point; collinear interior points dropped.
+func convexHullSorted(pts []Point) []Point {
+	sorted := make([]Point, len(pts))
+	copy(sorted, pts)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].X != sorted[j].X {
+			return sorted[i].X < sorted[j].X
+		}
+		return sorted[i].Y < sorted[j].Y
+	})
+	uniq := sorted[:0]
+	for i, p := range sorted {
+		if i == 0 || p != sorted[i-1] {
+			uniq = append(uniq, p)
+		}
+	}
+	sorted = uniq
+	if len(sorted) < 3 {
+		return nil
+	}
+	cross := func(o, a, b Point) float64 {
+		return float64(a.X-o.X)*float64(b.Y-o.Y) - float64(a.Y-o.Y)*float64(b.X-o.X)
+	}
+	build := func(in []Point) []Point {
+		out := make([]Point, 0, len(in))
+		for _, p := range in {
+			for len(out) >= 2 && cross(out[len(out)-2], out[len(out)-1], p) <= 0 {
+				out = out[:len(out)-1]
+			}
+			out = append(out, p)
+		}
+		return out
+	}
+	lower := build(sorted)
+	rev := make([]Point, 0, len(sorted))
+	for i := len(sorted) - 1; i >= 0; i-- {
+		rev = append(rev, sorted[i])
+	}
+	upper := build(rev)
+	if len(lower) == 0 || len(upper) == 0 {
+		return nil
+	}
+	hull := append(lower[:len(lower)-1:len(lower)-1], upper[:len(upper)-1]...)
+	if len(hull) < 3 {
+		return nil
+	}
+	return hull
+}
+
+// fanTriangulate triangulates a convex polygon as a fan from vertex 0.
+func fanTriangulate(pts []Point) [][3]Point {
+	if len(pts) < 3 {
+		return nil
+	}
+	tris := make([][3]Point, 0, len(pts)-2)
+	for i := 1; i+1 < len(pts); i++ {
+		tris = append(tris, [3]Point{pts[0], pts[i], pts[i+1]})
+	}
+	return tris
 }
 
 // earcut performs ear-clipping triangulation on a simple polygon (concave or convex).

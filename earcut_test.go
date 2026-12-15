@@ -70,3 +70,34 @@ func TestEarcutCorrectness(t *testing.T) {
 	// Small cases.
 	checkEarcut(t, "quad", []Point{{0, 0}, {10, 0}, {10, 10}, {5, 15}, {0, 10}})
 }
+
+func TestTriangulateContourConvexFastPath(t *testing.T) {
+	// Convex ring → fan (n-2 tris, area preserved).
+	var convex []Point
+	for i := 0; i < 128; i++ {
+		a := float64(i) * 2 * math.Pi / 128
+		convex = append(convex, Point{X: float32(100 * math.Cos(a)), Y: float32(100 * math.Sin(a))})
+	}
+	if !isConvexContour(convex) {
+		t.Fatal("ring classified non-convex")
+	}
+	tris := triangulateContour(convex)
+	if len(tris) != len(convex)-2 {
+		t.Fatalf("fan tris=%d want %d", len(tris), len(convex)-2)
+	}
+	if got, want := triAreaSum(tris), polyArea(convex); math.Abs(got-want) > 1e-3*want {
+		t.Fatalf("fan area got %.2f want %.2f", got, want)
+	}
+	// Star (concave) → earcut path, still correct.
+	star := tessPathPoints(64)
+	if isConvexContour(star) {
+		t.Fatal("star classified convex")
+	}
+	checkEarcut(t, "star-via-triangulate", star)
+	// Collinear-heavy convex (square with edge midpoints) stays convex.
+	sq := []Point{{0, 0}, {5, 0}, {10, 0}, {10, 10}, {0, 10}}
+	if !isConvexContour(sq) {
+		t.Fatal("square-with-collinear classified non-convex")
+	}
+	checkEarcut(t, "square-fan", sq)
+}
