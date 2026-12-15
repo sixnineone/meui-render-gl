@@ -105,6 +105,8 @@ type sdfBatchData struct {
 	program       uint32
 	vbo           uint32
 	vao           uint32 // VAO with the 16 attrib pointers baked in (0 = legacy path)
+	vaoAlt        uint32 // VAO baked for the shared raster context (tag 1)
+	vaoAltBaked   bool
 	vboCap        int32
 	quads         int
 	posLoc        int32
@@ -276,42 +278,81 @@ func initSDFRenderer() {
 	// state that never changes; with a VAO the flush binds the VAO and
 	// uploads. VAO creation is best-effort: contexts without it keep
 	// the legacy path (sdfBatch.vao stays 0).
-	if glGenVertexArrays != nil && glBindVertexArray != nil {
-		glGenVertexArrays(1, unsafe.Pointer(&sdfBatch.vao))
-		if sdfBatch.vao != 0 {
-			cacheBindVAO(sdfBatch.vao)
-			cacheBindVBO(sdfBatch.vbo)
-			const vaoStride = int32(128)
-			glVertexAttribPointer(0, 2, GL_FLOAT, 0, vaoStride, unsafe.Pointer(nil))
-			glVertexAttribPointer(1, 2, GL_FLOAT, 0, vaoStride, ptrOffset(8))
-			glVertexAttribPointer(2, 2, GL_FLOAT, 0, vaoStride, ptrOffset(16))
-			glVertexAttribPointer(3, 1, GL_FLOAT, 0, vaoStride, ptrOffset(24))
-			glVertexAttribPointer(4, 1, GL_FLOAT, 0, vaoStride, ptrOffset(28))
-			glVertexAttribPointer(5, 1, GL_FLOAT, 0, vaoStride, ptrOffset(32))
-			glVertexAttribPointer(6, 4, GL_FLOAT, 0, vaoStride, ptrOffset(36))
-			glVertexAttribPointer(7, 2, GL_FLOAT, 0, vaoStride, ptrOffset(52))
-			glVertexAttribPointer(8, 2, GL_FLOAT, 0, vaoStride, ptrOffset(60))
-			glVertexAttribPointer(9, 2, GL_FLOAT, 0, vaoStride, ptrOffset(68))
-			glVertexAttribPointer(10, 1, GL_FLOAT, 0, vaoStride, ptrOffset(76))
-			glVertexAttribPointer(11, 1, GL_FLOAT, 0, vaoStride, ptrOffset(80))
-			glVertexAttribPointer(12, 1, GL_FLOAT, 0, vaoStride, ptrOffset(84))
-			glVertexAttribPointer(13, 2, GL_FLOAT, 0, vaoStride, ptrOffset(88))
-			glVertexAttribPointer(14, 4, GL_FLOAT, 0, vaoStride, ptrOffset(96))
-			glVertexAttribPointer(15, 4, GL_FLOAT, 0, vaoStride, ptrOffset(112))
-			for i := uint32(0); i < 16; i++ {
-				glEnableVertexAttribArray(i)
-			}
-			cacheBindVAO(0)
-			InvalidateAttribsForVAO()
-		}
-	}
-
+	sdfBatch.vao = bakeSDFVAO()
 	if quadIBO == 0 {
 		buildQuadIndexBuffer(16384)
 	}
 
 	glDeleteShader(vs)
 	glDeleteShader(fs)
+}
+
+// bakeSDFVAO generates a VAO with the 16 SDF attrib pointers baked
+// in against sdfBatch.vbo (shared storage, visible from every context
+// in the share group). VAOs themselves are per-context state — a VAO
+// baked in ctx1 is not valid in the shared raster ctx2 — so each
+// context bakes its own (bakeSDFVAO for ctx1 at init, lazily for ctx2
+// on first flush there). Best-effort: 0 keeps the legacy path.
+func bakeSDFVAO() uint32 {
+	if glGenVertexArrays == nil || glBindVertexArray == nil {
+		return 0
+	}
+	var vao uint32
+	glGenVertexArrays(1, unsafe.Pointer(&vao))
+	if vao == 0 {
+		return 0
+	}
+	cacheBindVAO(vao)
+	cacheBindVBO(sdfBatch.vbo)
+	const vaoStride = int32(128)
+	glVertexAttribPointer(0, 2, GL_FLOAT, 0, vaoStride, unsafe.Pointer(nil))
+	glVertexAttribPointer(1, 2, GL_FLOAT, 0, vaoStride, ptrOffset(8))
+	glVertexAttribPointer(2, 2, GL_FLOAT, 0, vaoStride, ptrOffset(16))
+	glVertexAttribPointer(3, 1, GL_FLOAT, 0, vaoStride, ptrOffset(24))
+	glVertexAttribPointer(4, 1, GL_FLOAT, 0, vaoStride, ptrOffset(28))
+	glVertexAttribPointer(5, 1, GL_FLOAT, 0, vaoStride, ptrOffset(32))
+	glVertexAttribPointer(6, 4, GL_FLOAT, 0, vaoStride, ptrOffset(36))
+	glVertexAttribPointer(7, 2, GL_FLOAT, 0, vaoStride, ptrOffset(52))
+	glVertexAttribPointer(8, 2, GL_FLOAT, 0, vaoStride, ptrOffset(60))
+	glVertexAttribPointer(9, 2, GL_FLOAT, 0, vaoStride, ptrOffset(68))
+	glVertexAttribPointer(10, 1, GL_FLOAT, 0, vaoStride, ptrOffset(76))
+	glVertexAttribPointer(11, 1, GL_FLOAT, 0, vaoStride, ptrOffset(80))
+	glVertexAttribPointer(12, 1, GL_FLOAT, 0, vaoStride, ptrOffset(84))
+	glVertexAttribPointer(13, 2, GL_FLOAT, 0, vaoStride, ptrOffset(88))
+	glVertexAttribPointer(14, 4, GL_FLOAT, 0, vaoStride, ptrOffset(96))
+	glVertexAttribPointer(15, 4, GL_FLOAT, 0, vaoStride, ptrOffset(112))
+	for i := uint32(0); i < 16; i++ {
+		glEnableVertexAttribArray(i)
+	}
+	cacheBindVAO(0)
+	InvalidateAttribsForVAO()
+	return vao
+}
+
+// sdfCtxTag identifies the GL context the calling thread currently
+// draws into: 0 = primary window context, 1 = shared raster context.
+// Set by the shim at MakeCurrent/MakeSharedCurrent time. Flush uses
+// it to pick the VAO baked for this context.
+var sdfCtxTag atomic.Int32
+
+// SetSDFContextTag records which context the calling thread draws
+// into (0 primary, 1 shared raster). Called by the window shim on
+// bind. The tag is process-global: in raster mode only the raster
+// thread flushes, and it sets the tag right after binding its
+// context; the UI thread never flushes SDF while recording.
+func SetSDFContextTag(tag int32) { sdfCtxTag.Store(tag) }
+
+// sdfActiveVAO returns the VAO to bind for the current context tag,
+// lazily baking the shared-context VAO on first use there.
+func sdfActiveVAO() uint32 {
+	if sdfCtxTag.Load() == 1 {
+		if !sdfBatch.vaoAltBaked {
+			sdfBatch.vaoAlt = bakeSDFVAO()
+			sdfBatch.vaoAltBaked = true
+		}
+		return sdfBatch.vaoAlt
+	}
+	return sdfBatch.vao
 }
 
 // flushSDFBatch draws all accumulated SDF quads in one call.
@@ -454,12 +495,13 @@ func flushSDFBatch() {
 	}
 	stride := int32(128) // 32 floats: pos2 local2 half2 radius1 style1 strokeW1 color4 clipMin2 clipMax2 uv2 mode1 texUnit1 aa1 clipRange2 gradA4 gradB4
 	_ = stride
-	if sdfBatch.vao != 0 && sdfVAOEnabled {
-		// VAO fast path: attrib pointers/enables are baked in. Bind the
-		// VAO, upload into its VBO, draw. Attrib-mask bookkeeping is
-		// inside the VAO; the process-global mirror is invalidated so
-		// legacy flushes after this one re-sync under the default VAO.
-		cacheBindVAO(sdfBatch.vao)
+	if vao := sdfActiveVAO(); vao != 0 && sdfVAOEnabled {
+		// VAO fast path: attrib pointers/enables are baked in for this
+		// context (VAOs are not shareable). Bind the VAO, upload into
+		// its (shared) VBO, draw. Attrib-mask bookkeeping is inside
+		// the VAO; the process-global mirror is invalidated so legacy
+		// flushes after this one re-sync under the default VAO.
+		cacheBindVAO(vao)
 		InvalidateAttribsForVAO()
 		cacheBindVBO(sdfBatch.vbo)
 		uploadBatchData(sdfBatch.vbo, &sdfBatch.vboCap, sdfBatch.verts)
