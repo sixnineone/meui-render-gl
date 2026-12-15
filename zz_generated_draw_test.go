@@ -22,35 +22,94 @@ func resetRendererForTest() {
 	defaultRenderer = nil
 	blurRenderer = nil
 	textRenderer = nil
-	sdfBatch.ready = false
+	shapeRenderer = nil
+	sdfBatch = sdfBatchData{}
+	triBatch.verts = nil
+	triBatch.vboCap = 0
+	triBatch.dirty = false
+	textBatch.texID = 0
+	textBatch.verts = nil
+	textBatch.quads = 0
+	textBatch.vboCap = 0
+	textBatch.dirty = false
+	textBatch.isImage = false
+	textBatch.hasMatrix = false
+	shapeBatch.verts = nil
+	shapeBatch.dirty = false
+	atlasCache = make(map[string]*glyphAtlas)
+	fontCache = make(map[string]*Font)
+	pathCache = make(map[uint64]*pathCacheEntry)
+	pathCacheOrder = nil
+	gradientAtlas = gradientAtlasData{}
+	clipCanvasW, clipCanvasH = 0, 0
+	scissorState.active = false
+	scissorState.empty = false
+	scissorState.x, scissorState.y, scissorState.w, scissorState.h = 0, 0, 0, 0
+	clipPlaneState = nil
+	clipGen++
+	pathStencilKnown = false
+	pathStencilBits = 0
 }
 
-// requireWorkingGLBinds skips the test when GL binding calls silently
-// no-op (observed under Xvfb/llvmpipe test harness: glBindVertexArray
-// etc. registered but binds don't take effect, draws then segfault
-// the driver). Production paths register procs via the SDL loader on
-// the window's own thread and are unaffected; this only guards the
-// test environment. MEUI_GL_REQUIRE=1 turns the skip into a failure.
+// drawTestSlot serialises the GL draw tests to one per process.
+// Root cause (gaps sprint): each draw test creates/destroys its own
+// SDL window+context (Shutdown = SDL3_Quit). The first re-created
+// context after a Quit cycle is a husk (glCreateShader==0), and
+// later tests inherit polluted sampler/atlas state — every draw
+// test passes alone but fails in sequence. Production apps never
+// cycle windows like this. Run one-per-process via
+// scripts/run-visual.sh (CI does); in-binary repeats skip (or fail
+// loudly under MEUI_GL_REQUIRE=1).
+var drawTestSlotUsed bool
+
+func claimDrawTestSlot(t *testing.T) {
+	t.Helper()
+	if drawTestSlotUsed {
+		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
+			t.Fatalf("GL draw tests must run one per process (scripts/run-visual.sh); %s is a repeat in this binary", t.Name())
+		}
+		t.Skip("GL draw tests run one-per-process (scripts/run-visual.sh)")
+	}
+	drawTestSlotUsed = true
+}
+
+// requireWorkingGLBinds skips the draw tests when VAO state does not
+// stick in this environment. The check is functional, not a binding
+// readback: on Mesa/llvmpipe under Xvfb, GL_VERTEX_ARRAY_BINDING and
+// GL_ELEMENT_ARRAY_BUFFER_BINDING queries return 0 (with a queued
+// INVALID_ENUM) even when the binds themselves work — the old
+// readback guard therefore skipped every draw test. What actually
+// matters: an attrib pointer + enable recorded into a bound VAO must
+// read back as enabled. MEUI_GL_REQUIRE=1 turns the skip into a
+// failure (CI should set it).
 func requireWorkingGLBinds(t *testing.T) {
 	t.Helper()
-	if glGenVertexArrays == nil || glBindVertexArray == nil {
+	if glGenVertexArrays == nil || glBindVertexArray == nil || glGenBuffers == nil || glBindBuffer == nil {
 		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
 			t.Fatalf("VAO procs unregistered")
 		}
 		t.Skip("VAO procs unregistered in test env")
 	}
-	var vao uint32
+	var getAttribIv func(uint32, uint32, unsafe.Pointer)
+	purego.RegisterFunc(&getAttribIv, sdl.GetGL3ProcAddress("glGetVertexAttribiv"))
+	if getAttribIv == nil {
+		t.Skip("glGetVertexAttribiv unavailable")
+	}
+	var vao, vbo uint32
 	glGenVertexArrays(1, unsafe.Pointer(&vao))
+	glGenBuffers(1, unsafe.Pointer(&vbo))
 	glBindVertexArray(vao)
-	var bound int32
-	glGetIntegerv(0x8074, uintptr(unsafe.Pointer(&bound)))
+	glBindBuffer(GL_ARRAY_BUFFER, vbo)
+	glVertexAttribPointer(0, 2, GL_FLOAT, 0, 8, unsafe.Pointer(nil))
+	glEnableVertexAttribArray(0)
+	var enabled int32
+	getAttribIv(0, 0x8622 /*GL_VERTEX_ATTRIB_ARRAY_ENABLED*/, unsafe.Pointer(&enabled))
 	glBindVertexArray(0)
-	// (test leaks the probe VAO; one name per run is harmless)
-	if bound != int32(vao) {
+	if enabled != 1 {
 		if os.Getenv("MEUI_GL_REQUIRE") == "1" {
-			t.Fatalf("VAO bind did not take (bound=%d want=%d)", bound, vao)
+			t.Fatalf("VAO attrib state did not stick (enabled=%d)", enabled)
 		}
-		t.Skipf("GL binds do not take effect in this test env (bound=%d want=%d); skipping draw tests", bound, vao)
+		t.Skipf("VAO state does not stick in this test env (enabled=%d); skipping draw tests", enabled)
 	}
 }
 
@@ -58,6 +117,7 @@ func TestGeneratedGLSLDraws(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	claimDrawTestSlot(t)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	resetRendererForTest()
@@ -77,6 +137,7 @@ func TestGeneratedGLSLDraws(t *testing.T) {
 		t.Skipf("renderer: %v", err)
 	}
 	requireWorkingGLBinds(t)
+	sdl.MakeCurrentPrimary() // re-assert currency (RunFrame does this per frame in apps)
 	SetScreenSize(160, 120)
 
 	prog, err := CompileGeneratedGLSL("rect.vert.glsl", "rect.frag.glsl")
@@ -149,6 +210,7 @@ func TestDrawColorUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	claimDrawTestSlot(t)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	resetRendererForTest()
@@ -168,6 +230,7 @@ func TestDrawColorUsesGeneratedGLSL(t *testing.T) {
 		t.Skipf("renderer: %v", err)
 	}
 	requireWorkingGLBinds(t)
+	sdl.MakeCurrentPrimary() // re-assert currency (RunFrame does this per frame in apps)
 	SetScreenSize(160, 120)
 	t.Logf("GL=%q screen=%vx%v", goStringGL(glGetString(0x1F02)), screenWidth, screenHeight)
 	if !generatedRect.ready {
@@ -194,6 +257,7 @@ func TestDrawTrianglesUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	claimDrawTestSlot(t)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	resetRendererForTest()
@@ -215,6 +279,7 @@ func TestDrawTrianglesUsesGeneratedGLSL(t *testing.T) {
 		t.Skipf("renderer: %v", err)
 	}
 	requireWorkingGLBinds(t)
+	sdl.MakeCurrentPrimary() // re-assert currency (RunFrame does this per frame in apps)
 	SetScreenSize(160, 120)
 	if !generatedTri.ready {
 		t.Skip("generated tri not enabled")
@@ -241,6 +306,7 @@ func TestDrawGlyphsUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	claimDrawTestSlot(t)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	resetRendererForTest()
@@ -260,6 +326,7 @@ func TestDrawGlyphsUsesGeneratedGLSL(t *testing.T) {
 		t.Skipf("renderer: %v", err)
 	}
 	requireWorkingGLBinds(t)
+	sdl.MakeCurrentPrimary() // re-assert currency (RunFrame does this per frame in apps)
 	SetScreenSize(160, 120)
 	if !generatedText.ready {
 		t.Skip("generated text not enabled")
@@ -297,6 +364,7 @@ func TestSDFUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	claimDrawTestSlot(t)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	resetRendererForTest()
@@ -316,6 +384,7 @@ func TestSDFUsesGeneratedGLSL(t *testing.T) {
 		t.Skipf("renderer: %v", err)
 	}
 	requireWorkingGLBinds(t)
+	sdl.MakeCurrentPrimary() // re-assert currency (RunFrame does this per frame in apps)
 	SetScreenSize(160, 120)
 	if !generatedSDF.ready {
 		t.Skip("generated sdf not enabled")
@@ -336,6 +405,7 @@ func TestSDFImageUsesGeneratedGLSL(t *testing.T) {
 	if os.Getenv("MEUI_GL_TESTS") != "1" {
 		t.Skip("set MEUI_GL_TESTS=1")
 	}
+	claimDrawTestSlot(t)
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	resetRendererForTest()
@@ -355,6 +425,7 @@ func TestSDFImageUsesGeneratedGLSL(t *testing.T) {
 		t.Skipf("renderer: %v", err)
 	}
 	requireWorkingGLBinds(t)
+	sdl.MakeCurrentPrimary() // re-assert currency (RunFrame does this per frame in apps)
 	SetScreenSize(160, 120)
 	if !generatedSDF.ready {
 		t.Skip("generated sdf not enabled")

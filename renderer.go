@@ -1048,6 +1048,17 @@ func curClipQuad() (float32, float32, float32, float32) {
 		// shader that normalises the clip quad would do with an overflowing value.
 		// clipCanvasW/H are set by the canvas itself, so this is bounded and
 		// belongs to the surface being drawn.
+		if clipCanvasW > 0 && clipCanvasH > 0 {
+			return 0, 0, clipCanvasW, clipCanvasH
+		}
+		// No canvas has recorded its size yet (direct batch-API users,
+		// e.g. tests driving SDFBatchRect without a Canvas): fall back
+		// to the current screen size instead of a degenerate (0,0,0,0)
+		// quad that discards every fragment. Once a canvas paints,
+		// clipCanvasW/H above take over permanently.
+		if rectRenderer != nil && rectRenderer.screenWidth > 0 {
+			return 0, 0, rectRenderer.screenWidth, rectRenderer.screenHeight
+		}
 		return 0, 0, clipCanvasW, clipCanvasH
 	}
 	if scissorState.empty {

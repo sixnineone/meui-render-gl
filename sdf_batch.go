@@ -278,6 +278,9 @@ func initSDFRenderer() {
 	// state that never changes; with a VAO the flush binds the VAO and
 	// uploads. VAO creation is best-effort: contexts without it keep
 	// the legacy path (sdfBatch.vao stays 0).
+	if quadIBO == 0 {
+		buildQuadIndexBuffer(16384)
+	}
 	sdfBatch.vao = bakeSDFVAO()
 	if quadIBO == 0 {
 		buildQuadIndexBuffer(16384)
@@ -323,6 +326,14 @@ func bakeSDFVAO() uint32 {
 	glVertexAttribPointer(15, 4, GL_FLOAT, 0, vaoStride, ptrOffset(112))
 	for i := uint32(0); i < 16; i++ {
 		glEnableVertexAttribArray(i)
+	}
+	// Embed the quad index buffer in the VAO: binding an element
+	// buffer into a VAO after the fact errors on some Mesa/llvmpipe
+	// stacks (observed INVALID_ENUM under Xvfb), which left the VAO
+	// with EBO 0 and crashed glDrawElements. Baking it in makes the
+	// flush's cacheBindElemIBO a no-op (cache already holds quadIBO).
+	if quadIBO != 0 {
+		cacheBindElemIBO(quadIBO)
 	}
 	cacheBindVAO(0)
 	InvalidateAttribsForVAO()
