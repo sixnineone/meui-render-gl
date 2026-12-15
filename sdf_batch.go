@@ -156,6 +156,17 @@ func boolF32(b bool) float32 {
 	return 0
 }
 
+// sdfVAOEnabled gates the VAO fast path in flushSDFBatch. VAOs are
+// NOT shared between GL contexts (buffers/programs/textures are):
+// in a second shared context (FRAME-3 raster thread) the baked VAO
+// name is invalid/empty, so the legacy per-flush pointer setup must
+// run there. The shim disables this when binding a shared raster
+// context; the UI context keeps the fast path when it flushes.
+var sdfVAOEnabled = true
+
+// SetSDFVAOEnabled toggles the SDF VAO fast path (see sdfVAOEnabled).
+func SetSDFVAOEnabled(on bool) { sdfVAOEnabled = on }
+
 func initSDFRenderer() {
 	if glCreateShader == nil || glCreateProgram == nil {
 		return
@@ -444,7 +455,7 @@ func flushSDFBatch() {
 	}
 	stride := int32(128) // 32 floats: pos2 local2 half2 radius1 style1 strokeW1 color4 clipMin2 clipMax2 uv2 mode1 texUnit1 aa1 clipRange2 gradA4 gradB4
 	_ = stride
-	if sdfBatch.vao != 0 {
+	if sdfBatch.vao != 0 && sdfVAOEnabled {
 		// VAO fast path: attrib pointers/enables are baked in. Bind the
 		// VAO, upload into its VBO, draw. Attrib-mask bookkeeping is
 		// inside the VAO; the process-global mirror is invalidated so
