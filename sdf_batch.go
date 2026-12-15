@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"github.com/ebitengine/purego"
 	"math"
-	"os"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -60,7 +59,7 @@ func GetFrameStats() FrameStats {
 	}
 }
 
-func statsFrameLoopEnabled() bool { return os.Getenv("MEUI_FRAME_STATS") == "1" }
+func statsFrameLoopEnabled() bool { return envFrameStats.get() }
 
 // sdfErasePass switches the next flush to erase blending
 // (ZERO, ONE_MINUS_SRC_ALPHA) for the rounded-window corner pass.
@@ -332,7 +331,7 @@ func sdfStampBatchStart() {
 }
 
 func sdfReportBatchSpan() {
-	if os.Getenv("MEUI_BATCH_TRACE") == "" || sdfBatchStartW <= 0 || rectRenderer == nil {
+	if !envBatchTrace.isSet() || sdfBatchStartW <= 0 || rectRenderer == nil {
 		return
 	}
 	if sdfBatchStartW != rectRenderer.screenWidth || sdfBatchStartH != rectRenderer.screenHeight {
@@ -372,7 +371,7 @@ func flushSDFBatch() {
 	// it has never shown the body's own extents - the one object not yet measured
 	// in the resize investigation. Colours are pure in the probe, so the body can
 	// be found by colour: red (1,0,0).
-	if os.Getenv("MEUI_BODY_DEBUG") != "" {
+	if envBodyDebug.isSet() {
 		const stride = 32
 		v := sdfBatch.verts
 		for q := 0; q+4*stride <= len(v); q += 4 * stride {
@@ -386,7 +385,7 @@ func flushSDFBatch() {
 				// MEUI_VERTEX_DUMP: every float of the body quad, not the fields I chose to
 				// read. Everything compared so far was selected by me; if the shortfall is a
 				// fragment-stage effect, the difference is in the twenty floats never looked at.
-				if os.Getenv("MEUI_VERTEX_DUMP") != "" && sdfVertexDumps < 4 && sdfPostResize > 200 && rectRenderer != nil && rectRenderer.screenHeight >= 600 {
+				if envVertexDump.isSet() && sdfVertexDumps < 4 && sdfPostResize > 200 && rectRenderer != nil && rectRenderer.screenHeight >= 600 {
 					sdfVertexDumps++
 					fmt.Printf("[vertex] ")
 					for k := 0; k < 32; k++ {
@@ -421,7 +420,7 @@ func flushSDFBatch() {
 				// for the body's corners, every Go-side print in this investigation would
 				// be right while the shader's clip varying is the old height - the exact
 				// shape of a fragment clip that cuts the lower part.
-				if os.Getenv("MEUI_VBO_BODY") != "" {
+				if envVBOBody.isSet() {
 					var bb [128]float32
 					if readBackBatch(q*4, 512, unsafe.Pointer(&bb[0])) {
 						fmt.Printf("[bodyvbo] array clip=(%.0f,%.0f)-(%.0f,%.0f) TL.y=%.1f BL.y=%.1f | buffer clip=(%.0f,%.0f)-(%.0f,%.0f) TL.y=%.1f BL.y=%.1f\n",
@@ -586,13 +585,13 @@ func flushSDFBatch() {
 	// to contain - i.e. state-dependent corruption rather than a clean failure. The
 	// text batch already guards against this (backend.go); the SDF batch, which is
 	// by far the largest, did not.
-	if os.Getenv("MEUI_QUADS_TRACE") != "" && sdfBatch.quads > sdfQuadsMax {
+	if envQuadsTrace.isSet() && sdfBatch.quads > sdfQuadsMax {
 		sdfQuadsMax = sdfBatch.quads
 		fmt.Printf("[quads] max=%d iboMax=%d exceeds=%v\n", sdfQuadsMax, quadIBOMaxQuads, int(sdfQuadsMax) > int(quadIBOMaxQuads))
 	}
 	maxQ := int(quadIBOMaxQuads)
 	if maxQ <= 0 || int(sdfBatch.quads) <= maxQ {
-		if os.Getenv("MEUI_BATCH_CHECK") != "" {
+		if envBatchCheck.isSet() {
 			want := int(sdfBatch.quads) * 4
 			have := len(sdfBatch.verts) / 32
 			if want != have {
@@ -612,7 +611,7 @@ func flushSDFBatch() {
 		// few frames only. Against the end-of-frame dump this decides the last two
 		// shapes: the draw itself writes short (peek equals the dump), or something
 		// erases between the draw and the readback (peek full, dump short).
-		if os.Getenv("MEUI_PEEK") != "" && sdfPeekCount < 6 && sdfPostResize > 200 && rectRenderer != nil && rectRenderer.screenHeight >= 600 {
+		if envPeek.isSet() && sdfPeekCount < 6 && sdfPostResize > 200 && rectRenderer != nil && rectRenderer.screenHeight >= 600 {
 			sdfPeekCount++
 			px := ReadScreenPixels(int32(rectRenderer.screenWidth), int32(rectRenderer.screenHeight))
 			red := 0
