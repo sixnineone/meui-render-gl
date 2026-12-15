@@ -487,7 +487,11 @@ func flushSDFBatch() {
 	}
 
 	if useGenSDF {
-		bindGeneratedSDFUniforms(0)
+		// clipEnabled must follow the same gate as the legacy path:
+		// passing 0 here silently disabled both the rect discard
+		// test and the clip-plane loop in sdf8 (rects still clipped
+		// via hardware scissor, masking it; path clips did nothing).
+		bindGeneratedSDFUniforms(clipEnabledUniform())
 	} else {
 		glUniform2f(sdfBatch.screenSizeLoc, rectRenderer.screenWidth, rectRenderer.screenHeight)
 		if sdfBatch.clipEnLoc >= 0 {
